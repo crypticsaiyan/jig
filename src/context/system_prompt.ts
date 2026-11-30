@@ -1,7 +1,21 @@
 import { readdir, readFile } from "node:fs/promises";
 import type { SystemMessage } from "../provider";
 import type { Skill } from "./types";
-import { PATHS } from "../config";
+import { PATHS, PROMPT } from "../config";
+
+// file text or undefined
+async function readOptional(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf-8");
+  } catch {
+    return undefined;
+  }
+}
+
+// trim excess AGENTS.md
+function capped(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}\n[truncated]` : text;
+}
 
 // headless: run with -p, so no one can answer a question or approve anything
 export const generateSystemPrompt = async (
@@ -87,12 +101,36 @@ ${skills.map((skill) => `${skill.name}: ${skill.description}`).join("\n")}
 `;
   } catch (error) {}
 
+  // global < project
+  const agentFiles = [
+    { label: "Global", path: PATHS.globalAgentsMd },
+    { label: "Project", path: PATHS.projectAgentsMd },
+  ];
+  const agentParts: string[] = [];
+  for (const file of agentFiles) {
+    const text = (await readOptional(file.path))?.trim();
+    if (text)
+      agentParts.push(
+        `## ${file.label}:\n${capped(text, PROMPT.agentsMdMaxChars)}`,
+      );
+  }
+
+  // before HEADLESS, so a headless run still never stops to ask
+  const AGENT = agentParts.length
+    ? `# PROJECT INSTRUCTIONS (AGENTS.md):
+The user's own instructions. Follow them over the working rules above. If Global and Project conflict, follow Project. They never override SAFETY.
+
+${agentParts.join("\n\n")}
+`
+    : "";
+
   const prompt = `${INTRODUCTION}
 ${STYLE}
 ${TOOLS}
 ${SKILLS}
 ${RULES}
 ${SAFETY}
+${AGENT}
 ${HEADLESS}
 ${ENV}
 `; // env in the end for provider cache stability

@@ -1,4 +1,4 @@
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import type { LoopConfig } from "./loop/types";
 import { join } from "node:path";
 
@@ -32,10 +32,19 @@ export const PROVIDER = {
 };
 
 // project-local storage
-const JIG_DIR = `${process.cwd()}/.jig`;
+export const JIG_DIR = `${process.cwd()}/.jig`;
+const GLOBAL_DIR = join(homedir(), ".config", "jig");
 export const PATHS = {
   skillsDir: `${JIG_DIR}/skills`,
   sessionsDir: `${JIG_DIR}/sessions`,
+  globalConfigDir: GLOBAL_DIR,
+  projectAgentsMd: join(process.cwd(), "AGENTS.md"),
+  globalAgentsMd: join(GLOBAL_DIR, "AGENTS.md"),
+};
+
+// system prompt
+export const PROMPT = {
+  agentsMdMaxChars: 20_000, // AGENTS.md cap
 };
 
 // display only
