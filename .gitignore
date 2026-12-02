@@ -30,3 +30,6 @@ Thumbs.db
 evals/results/
 evals/tbench/jobs/
 __pycache__/
+
+# manual testing repo (own git repo)
+playground/
