@@ -27,7 +27,7 @@ type Props = {
   permissions: PermSession; // allowList grows as the user picks "allow always"
   complete: CompleteStreamFunc;
 };
-type LiveTool = { name: string; summary: string };
+type LiveTool = { id: string; name: string; summary: string; depth: number };
 
 let nextId = 1;
 
@@ -49,7 +49,7 @@ export function App({
   const [input, setInput] = useState("");
   const [liveText, setLiveText] = useState("");
   const [liveReasoning, setLiveReasoning] = useState("");
-  const [liveTools, setLiveTools] = useState<LiveTool[]>([]); // running tools, index = depth
+  const [liveTools, setLiveTools] = useState<LiveTool[]>([]); // running tools in start order; parallel calls get a line each
   const [running, setRunning] = useState(false);
   // spent since jig started (sub-agents included); not saved with the session
   const [spent, setSpent] = useState({
@@ -76,7 +76,9 @@ export function App({
   }, [stdout]);
   const abortRef = useRef<AbortController | null>(null);
   const liveRef = useRef("");
-  const [ask, setAsk] = useState<AskRequest | null>(null);
+  // parallel calls can need approval at the same time: show one prompt, queue the rest
+  const [asks, setAsks] = useState<AskRequest[]>([]);
+  const ask = asks[0];
   const [selected, setSelected] = useState(0);
   const sessionRef = useRef(session);
 
@@ -105,13 +107,20 @@ export function App({
 
   const asker: Asker = (key, decision) =>
     new Promise<UserDecision>((resolve) => {
-      setSelected(0);
-      setAsk({ key, decision, resolve });
+      setAsks((prev) => [...prev, { key, decision, resolve }]);
     });
 
   function answer(decision: UserDecision) {
     ask?.resolve(decision);
-    setAsk(null);
+    setAsks((prev) => prev.slice(1));
+    setSelected(0); // the next prompt starts at the top
+  }
+
+  // every waiting call gets "deny", so none is left hanging
+  function denyAll() {
+    for (const waiting of asks) waiting.resolve("deny");
+    setAsks([]);
+    setSelected(0);
   }
 
   async function submit(text: string) {
@@ -145,13 +154,17 @@ export function App({
                 setLiveReasoning("");
               }
               const tool = {
+                id: call.toolCallId,
                 name: call.name,
                 summary: summarizeArgs(call.arguments),
+                depth,
               };
-              setLiveTools((prev) => [...prev.slice(0, depth), tool]);
+              setLiveTools((prev) => [...prev, tool]);
             },
             onToolResult: (call, result, depth) => {
-              setLiveTools((prev) => prev.slice(0, depth));
+              setLiveTools((prev) =>
+                prev.filter((t) => t.id !== call.toolCallId),
+              );
               pushTool(
                 call.name,
                 summarizeArgs(call.arguments),
@@ -190,7 +203,7 @@ export function App({
     if (ask) {
       const options = optionsFor(ask.key, ask.decision);
       if (key.ctrl && char === "c") {
-        answer("deny"); // free the awaiting promise first
+        denyAll(); // free the awaiting promises first
         abortRef.current?.abort();
         return;
       }
@@ -249,9 +262,9 @@ export function App({
             <Text dimColor>{liveReasoning.slice(-UI.reasoningTailChars)}</Text>
           ) : null}
           {liveText ? <Text>{liveText}</Text> : null}
-          {liveTools.map((tool, depth) => (
-            <Text key={depth} dimColor>
-              {"  ".repeat(depth + 1)}running {tool.name} {tool.summary}...
+          {liveTools.map((tool) => (
+            <Text key={tool.id} dimColor>
+              {"  ".repeat(tool.depth + 1)}running {tool.name} {tool.summary}...
             </Text>
           ))}
           {!liveText && !liveReasoning && liveTools.length === 0 ? (
