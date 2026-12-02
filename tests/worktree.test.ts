@@ -50,6 +50,11 @@ describe("worktree", () => {
     );
   });
 
+  test("git can't start: not a repo, no crash", async () => {
+    // same spawn error (ENOENT) as git not installed
+    expect(await isGitRepo(join(tmpdir(), "jig-missing-dir"))).toBe(false);
+  });
+
   test("starts from the user's current state, uncommitted edits included", async () => {
     const root = repo();
     edit(root, "f.txt", "a\n", "A-user\n");

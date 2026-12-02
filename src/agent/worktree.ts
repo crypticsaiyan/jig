@@ -65,10 +65,14 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export async function isGitRepo(root: string): Promise<boolean> {
-  const result = await git(["rev-parse", "--verify", "HEAD"], root, {
-    check: false,
-  });
-  return result.code === 0; // needs a commit to start from
+  try {
+    const result = await git(["rev-parse", "--verify", "HEAD"], root, {
+      check: false,
+    });
+    return result.code === 0; // needs a commit to start from
+  } catch {
+    return false; // git not installed
+  }
 }
 
 export function createWorktree(root: string, name: string): Promise<Worktree> {
