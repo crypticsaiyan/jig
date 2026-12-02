@@ -82,5 +82,6 @@ export function createRegistry(tools: Tool<any, unknown>[]): Registry {
   return {
     specs: generateToolsSpecs(),
     run,
+    isReadOnly: (name) => registry.get(name)?.readOnly === true,
   };
 }

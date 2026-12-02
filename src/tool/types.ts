@@ -10,6 +10,7 @@ export type Tool<
   name: string;
   description: string;
   parameters: z.ZodObject<TParams>;
+  readOnly?: boolean;
   getPermissionKey: (
     args: z.infer<z.ZodObject<TParams>>,
   ) => PermKey | undefined;
@@ -22,4 +23,5 @@ export type Tool<
 export type Registry = {
   specs: ToolSpec[];
   run: (name: string, args: string, ctx: RunContext) => Promise<string>;
+  isReadOnly: (name: string) => boolean;
 };

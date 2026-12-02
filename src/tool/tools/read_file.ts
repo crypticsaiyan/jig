@@ -31,6 +31,7 @@ export const fileRead: Tool<
       .optional(),
   }),
 
+  readOnly: true,
   getPermissionKey: ({ path }) => ({ kind: "read", value: path }),
   execute: async ({ path, offset = 0, limit = DEFAULT_LIMIT }) => {
     try {

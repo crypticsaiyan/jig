@@ -12,6 +12,7 @@ export const loadSkill: Tool<
   parameters: z.object({
     skillName: z.string().describe("name of the skill to load"),
   }),
+  readOnly: true,
   getPermissionKey: () => undefined,
   execute: async ({ skillName }) => {
     try {
