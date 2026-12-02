@@ -19,7 +19,11 @@ export const localTools: Tool<any, unknown>[] = [
   loadSkill,
 ];
 
-export function createRegistry(tools: Tool<any, unknown>[]): Registry {
+// parallel false: every call runs alone (benchmarks)
+export function createRegistry(
+  tools: Tool<any, unknown>[],
+  { parallel = true }: { parallel?: boolean } = {},
+): Registry {
   function generateToolsSpecs(): ToolSpec[] {
     return tools.map((tool) => ({
       name: tool.name,
@@ -83,6 +87,7 @@ export function createRegistry(tools: Tool<any, unknown>[]): Registry {
     specs: generateToolsSpecs(),
     run,
     parallelGroup: (name) => {
+      if (!parallel) return undefined;
       const tool = registry.get(name);
       if (tool?.readOnly) return "read";
       if (tool?.isolated) return "isolated";

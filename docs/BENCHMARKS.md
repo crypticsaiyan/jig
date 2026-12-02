@@ -43,3 +43,15 @@ Each request marks its unchanged start as cacheable: later reads cost 0.1×, the
 | local eval: cost per 1M tokens            | $0.138    | **$0.084** | **−39%** |
 
 About half the cost per token, with no loss in pass rate (Terminal-Bench 7/10 and 9/10, local 12/12 both; the pass difference is run-to-run noise, not caching). Caching doesn't change token counts; their differences are run-to-run variation, which is why cost per 1M tokens is the fair comparison.
+
+## 5. Parallel sub-agents (eval task `parallel-edits`, 6 tries per mode)
+
+Three independent functions to implement and test, one sub-agent each, all started in one turn. Each sub-agent works in its own git worktree; changes merge back when it finishes. Same request both ways; `--sequential` only makes jig run the calls one at a time. Run with `bun evals/speedup.ts`.
+
+|             | Sequential | Parallel |
+| ----------- | ---------- | -------- |
+| median time | 44.5s      | **26s**  |
+| median cost | $0.0072    | $0.0075  |
+| passes      | 6/6        | 6/6      |
+
+**1.7× faster** at the same cost and pass rate. Not 3×: the parent's own turns (planning, checking the result) still run in order, and the slowest sub-agent sets the pace. Runs vary a lot (two batches of 3 gave 1.18× and 1.86×), so quote the pooled number.

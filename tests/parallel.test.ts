@@ -48,7 +48,7 @@ const write = slowTool("write", false, (text) => {
   return "written";
 });
 
-async function run(calls: { name: string; args: object }[]) {
+async function run(calls: { name: string; args: object }[], parallel = true) {
   state = "empty";
   const start = performance.now();
   const out = await runLoop({
@@ -57,7 +57,7 @@ async function run(calls: { name: string; args: object }[]) {
     complete: scripted([callMany(calls), reply("done")]),
     config: testConfig,
     ctx: makeCtx(),
-    tools: createRegistry([read, write]),
+    tools: createRegistry([read, write], { parallel }),
   });
   const ms = performance.now() - start;
   const results = out.messages
@@ -75,6 +75,17 @@ describe("parallel tool calls", () => {
     ]);
     expect(results).toEqual(["a:empty", "b:empty", "c:empty"]);
     expect(ms).toBeLessThan(250); // ~100ms together, not ~300ms
+  });
+
+  test("--sequential runs read-only calls one at a time", async () => {
+    const { ms } = await run(
+      [
+        { name: "read", args: { text: "a" } },
+        { name: "read", args: { text: "b" } },
+      ],
+      false,
+    );
+    expect(ms).toBeGreaterThanOrEqual(190);
   });
 
   test("writing calls never overlap", async () => {

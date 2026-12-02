@@ -38,6 +38,7 @@ const allowEdits = argv.includes("--allow-edits"); // evals: edits yes, unsandbo
 // approves everything, always-ask included: only for throwaway containers (Terminal-Bench)
 const skipPermissions = argv.includes("--dangerously-skip-permissions");
 const json = argv.includes("--json"); // one JSON object on stdout, for scripts
+const parallel = !argv.includes("--sequential"); // benchmarks: tool calls one at a time
 const pIndex = argv.indexOf("-p"); // headless mode
 const prompt = pIndex === -1 ? undefined : argv[pIndex + 1]; // jig -p "prompt"
 
@@ -92,7 +93,7 @@ const permissions: PermSession = {
   network,
 };
 
-const childTools = createRegistry(localTools);
+const childTools = createRegistry(localTools, { parallel });
 
 // every model call (turns, sub-agents, compaction) retries stalls and network errors
 const complete = withRetry(
@@ -105,16 +106,19 @@ const complete = withRetry(
         console.error(`  retrying model call (${attempt}): ${error}`),
 );
 
-const tools = createRegistry([
-  ...localTools,
-  createSubagentTool({
-    complete,
-    config,
-    tools: childTools,
-    systemPrompt,
-    worktree: await isGitRepo(process.cwd()), // parallel sub-agents need git
-  }),
-]);
+const tools = createRegistry(
+  [
+    ...localTools,
+    createSubagentTool({
+      complete,
+      config,
+      tools: childTools,
+      systemPrompt,
+      worktree: await isGitRepo(process.cwd()), // parallel sub-agents need git
+    }),
+  ],
+  { parallel },
+);
 
 if (pIndex !== -1) {
   if (prompt === undefined) {
