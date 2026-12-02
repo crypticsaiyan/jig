@@ -40,6 +40,7 @@ export const bashTool: Tool<
       signal: ctx.signal,
       maxBuffer: TOOLS.bashMaxBufferBytes,
       timeout: TOOLS.bashTimeoutMs,
+      cwd: ctx.permissions.projectRoot,
     };
     try {
       const running =

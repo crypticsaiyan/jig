@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "../types";
 import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 export const strReplace: Tool<
   { path: z.ZodString; oldString: z.ZodString; newString: z.ZodString },
@@ -17,11 +18,13 @@ export const strReplace: Tool<
     newString: z.string().describe("text to replace it with"),
   }),
   getPermissionKey: ({ path }) => ({ kind: "edit", value: path }),
-  execute: async ({ path, oldString, newString }) => {
+  execute: async ({ path, oldString, newString }, ctx) => {
     try {
+      // worktree abs path
+      const file = resolve(ctx.permissions.projectRoot, path);
       let content = "";
 
-      content = await readFile(path, "utf-8");
+      content = await readFile(file, "utf-8");
 
       const count = content.split(oldString).length - 1;
 
@@ -34,8 +37,8 @@ export const strReplace: Tool<
         throw new Error("both the new and the old string are the same");
       }
 
-      const updated = content.replace(oldString, newString);
-      await writeFile(path, updated, "utf-8");
+      const updated = content.replace(oldString, () => newString);
+      await writeFile(file, updated, "utf-8");
 
       return {
         replaced: true,
