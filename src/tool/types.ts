@@ -11,6 +11,7 @@ export type Tool<
   description: string;
   parameters: z.ZodObject<TParams>;
   readOnly?: boolean;
+  isolated?: boolean; // works in its own worktree
   getPermissionKey: (
     args: z.infer<z.ZodObject<TParams>>,
   ) => PermKey | undefined;
@@ -23,5 +24,6 @@ export type Tool<
 export type Registry = {
   specs: ToolSpec[];
   run: (name: string, args: string, ctx: RunContext) => Promise<string>;
-  isReadOnly: (name: string) => boolean;
+  // calls of the same group can run together; undefined: runs alone
+  parallelGroup: (name: string) => "read" | "isolated" | undefined;
 };

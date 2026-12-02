@@ -21,6 +21,7 @@ function parentTools(child: ReturnType<typeof scripted>) {
       config: testConfig,
       tools: createRegistry([echoTool]),
       systemPrompt,
+      worktree: false,
     }),
   ]);
 }

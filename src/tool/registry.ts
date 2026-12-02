@@ -82,6 +82,11 @@ export function createRegistry(tools: Tool<any, unknown>[]): Registry {
   return {
     specs: generateToolsSpecs(),
     run,
-    isReadOnly: (name) => registry.get(name)?.readOnly === true,
+    parallelGroup: (name) => {
+      const tool = registry.get(name);
+      if (tool?.readOnly) return "read";
+      if (tool?.isolated) return "isolated";
+      return undefined;
+    },
   };
 }

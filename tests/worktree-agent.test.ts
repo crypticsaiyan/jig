@@ -1,0 +1,146 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+import { createSubagentTool } from "../src/agent/subagent";
+import { runLoop } from "../src/loop/loop";
+import type {
+  AgentMessage,
+  CompleteStreamFunc,
+  ProviderResponse,
+} from "../src/provider/types";
+import { createRegistry } from "../src/tool";
+import type { Tool } from "../src/tool/types";
+import {
+  callTool,
+  makeCtx,
+  reply,
+  scripted,
+  systemPrompt,
+  testConfig,
+} from "./helpers";
+
+function sh(cmd: string[], cwd: string): string {
+  const result = Bun.spawnSync(cmd, { cwd });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  return result.stdout.toString();
+}
+
+function repo(): string {
+  const root = mkdtempSync(join(tmpdir(), "jig-agent-repo-"));
+  sh(["git", "init", "-q", "-b", "main"], root);
+  sh(["git", "config", "user.email", "t@t"], root);
+  sh(["git", "config", "user.name", "t"], root);
+  writeFileSync(join(root, "f.txt"), "a\nb\nc\n");
+  sh(["git", "add", "."], root);
+  sh(["git", "commit", "-qm", "init"], root);
+  return root;
+}
+
+// child tool: writes a file in the agent's own folder after 100ms
+const slowWrite: Tool<{ path: z.ZodString; content: z.ZodString }, string> = {
+  name: "slow_write",
+  description: "write a file slowly",
+  parameters: z.object({ path: z.string(), content: z.string() }),
+  getPermissionKey: () => undefined,
+  execute: async ({ path, content }, ctx) => {
+    await Bun.sleep(100);
+    writeFileSync(join(ctx.permissions.projectRoot, path), content);
+    return "ok";
+  },
+};
+
+// child model: each sub-agent writes the file its prompt names, then reports
+const childModel: CompleteStreamFunc = async (messages) => {
+  const prompt = messages.find((m) => m.type === "user")?.content ?? "";
+  const [path, content] = prompt.split(" ");
+  const done = messages.some((m: AgentMessage) => m.type === "tool");
+  return done
+    ? reply(`wrote ${path}`)
+    : callTool("slow_write", { path, content });
+};
+
+function callSubagents(prompts: string[]): ProviderResponse {
+  return {
+    message: {
+      type: "assistant",
+      content: null,
+      toolCalls: prompts.map((prompt, i) => ({
+        toolCallId: `call_${i}`,
+        name: "subagent",
+        arguments: JSON.stringify({ prompt }),
+      })),
+    },
+    finishReason: "tool_calls",
+    stats: reply("").stats,
+  };
+}
+
+async function runParent(root: string, prompts: string[]) {
+  const tools = createRegistry([
+    createSubagentTool({
+      complete: childModel,
+      config: testConfig,
+      tools: createRegistry([slowWrite]),
+      systemPrompt,
+      worktree: true,
+    }),
+  ]);
+  const ctx = makeCtx({
+    permissions: {
+      allowList: [],
+      projectRoot: root,
+      sandbox: false,
+      network: false,
+    },
+  });
+  const start = performance.now();
+  const out = await runLoop({
+    userMessage: { type: "user", content: "go" },
+    systemPrompt,
+    complete: scripted([callSubagents(prompts), reply("done")]),
+    config: testConfig,
+    ctx,
+    tools,
+  });
+  const results = out.messages
+    .filter((m) => m.type === "tool")
+    .map((m) => JSON.parse(m.content ?? ""));
+  return { ms: performance.now() - start, results };
+}
+
+const worktreeCount = (root: string) =>
+  sh(["git", "worktree", "list"], root).trim().split("\n").length;
+
+describe("sub-agents in worktrees", () => {
+  test("changes land in the user's folder and the worktree is removed", async () => {
+    const root = repo();
+    const { results } = await runParent(root, ["a.txt A"]);
+    expect(readFileSync(join(root, "a.txt"), "utf-8")).toBe("A");
+    expect(results[0].changes).toEqual({ applied: ["a.txt"], conflicts: [] });
+    expect(worktreeCount(root)).toBe(1); // only the user's folder
+  });
+
+  test("several in one turn run at the same time", async () => {
+    const root = repo();
+    const { ms } = await runParent(root, ["a.txt A", "b.txt B", "c.txt C"]);
+    for (const [file, text] of [
+      ["a.txt", "A"],
+      ["b.txt", "B"],
+      ["c.txt", "C"],
+    ])
+      expect(readFileSync(join(root, file!), "utf-8")).toBe(text!);
+    expect(ms).toBeLessThan(250); // ~100ms together, not ~300ms
+  });
+
+  test("a clash comes back as a conflict and the worktree is kept", async () => {
+    const root = repo();
+    // two agents change the same line of f.txt
+    const { results } = await runParent(root, ["f.txt X", "f.txt Y"]);
+    const clashed = results.find((r) => r.changes.conflicts.length > 0);
+    expect(clashed.changes.conflicts).toEqual(["f.txt"]);
+    expect(existsSync(clashed.worktree)).toBe(true);
+    expect(readFileSync(join(root, "f.txt"), "utf-8")).toContain("<<<<<<<");
+  });
+});

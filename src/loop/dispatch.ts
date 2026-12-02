@@ -9,8 +9,9 @@ function batches(toolCalls: ToolCall[], registry: Registry): ToolCall[][] {
   const result: ToolCall[][] = [];
   for (const call of toolCalls) {
     const last = result.at(-1);
-    const parallel = registry.isReadOnly(call.name);
-    if (parallel && last && registry.isReadOnly(last[0]!.name)) last.push(call);
+    const group = registry.parallelGroup(call.name);
+    if (group && last && registry.parallelGroup(last[0]!.name) === group)
+      last.push(call);
     else result.push([call]);
   }
   return result;

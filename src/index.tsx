@@ -6,6 +6,7 @@ import { getContextWindow } from "./provider/model";
 import { CONFIG, PROVIDER, SANDBOX } from "./config";
 import { localTools, createRegistry } from "./tool";
 import { createSubagentTool } from "./agent/subagent";
+import { isGitRepo } from "./agent/worktree";
 import { completeStream, withRetry } from "./provider";
 import { runHeadless } from "./headless";
 import type { PermSession } from "./permission/types";
@@ -111,6 +112,7 @@ const tools = createRegistry([
     config,
     tools: childTools,
     systemPrompt,
+    worktree: await isGitRepo(process.cwd()), // parallel sub-agents need git
   }),
 ]);
 
