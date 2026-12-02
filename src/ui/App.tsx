@@ -18,6 +18,7 @@ import type { LoopConfig } from "../loop/types";
 import { StatusBar } from "./StatusBar";
 import type { Registry } from "../tool/types";
 import { runTurn } from "../loop/turn";
+import { liveLines, subtree, type LiveTool } from "./liveTools";
 
 type Props = {
   systemPrompt: SystemMessage;
@@ -27,7 +28,6 @@ type Props = {
   permissions: PermSession; // allowList grows as the user picks "allow always"
   complete: CompleteStreamFunc;
 };
-type LiveTool = { id: string; name: string; summary: string; depth: number };
 
 let nextId = 1;
 
@@ -50,6 +50,7 @@ export function App({
   const [liveText, setLiveText] = useState("");
   const [liveReasoning, setLiveReasoning] = useState("");
   const [liveTools, setLiveTools] = useState<LiveTool[]>([]); // running tools in start order; parallel calls get a line each
+  const liveToolsRef = useRef<LiveTool[]>([]); // same list, read when a call finishes
   const [running, setRunning] = useState(false);
   // spent since jig started (sub-agents included); not saved with the session
   const [spent, setSpent] = useState({
@@ -87,15 +88,31 @@ export function App({
     setItems((prev) => [...prev, { id, kind, text }]);
   }
 
-  const pendingChildren = useRef<Item[]>([]); // child lines wait for their parent's line
+  function updateLiveTools(next: LiveTool[]) {
+    liveToolsRef.current = next;
+    setLiveTools(next);
+  }
 
-  function pushTool(name: string, summary: string, ok: boolean, depth: number) {
-    const item: Item = { id: nextId++, kind: "tool", name, summary, ok, depth };
-    if (depth > 0) {
-      pendingChildren.current.push(item);
+  // sub-agent calls stay live; a top-level call prints with its tree
+  function finishTool(id: string, ok: boolean, parentId?: string) {
+    const tools = liveToolsRef.current.map((t) =>
+      t.id === id ? { ...t, ok } : t,
+    );
+    if (parentId) {
+      updateLiveTools(tools);
       return;
     }
-    setItems((prev) => [...prev, item, ...pendingChildren.current.splice(0)]);
+    const done = subtree(tools, id);
+    updateLiveTools(tools.filter((t) => !done.includes(t)));
+    const lines = done.map((t): Item => ({
+      id: nextId++,
+      kind: "tool",
+      name: t.name,
+      summary: t.summary,
+      ok: t.ok ?? false,
+      depth: t.depth,
+    }));
+    setItems((prev) => [...prev, ...lines]);
   }
 
   function flushText() {
@@ -148,7 +165,7 @@ export function App({
               setLiveText(liveRef.current);
             },
             onReasoning: (c) => setLiveReasoning((p) => p + c),
-            onToolStart: (call, depth) => {
+            onToolStart: (call, depth, parentId) => {
               if (depth === 0) {
                 flushText();
                 setLiveReasoning("");
@@ -158,19 +175,12 @@ export function App({
                 name: call.name,
                 summary: summarizeArgs(call.arguments),
                 depth,
+                parentId,
               };
-              setLiveTools((prev) => [...prev, tool]);
+              updateLiveTools([...liveToolsRef.current, tool]);
             },
-            onToolResult: (call, result, depth) => {
-              setLiveTools((prev) =>
-                prev.filter((t) => t.id !== call.toolCallId),
-              );
-              pushTool(
-                call.name,
-                summarizeArgs(call.arguments),
-                !isToolError(result),
-                depth,
-              );
+            onToolResult: (call, result, _depth, parentId) => {
+              finishTool(call.toolCallId, !isToolError(result), parentId);
             },
           },
         },
@@ -192,8 +202,7 @@ export function App({
     } finally {
       setLiveText("");
       setLiveReasoning("");
-      setLiveTools([]);
-      pendingChildren.current = []; // drop lines left by an interrupted sub-agent
+      updateLiveTools([]); // drop lines left by an interrupted sub-agent
       setRunning(false);
       abortRef.current = null;
     }
@@ -262,11 +271,30 @@ export function App({
             <Text dimColor>{liveReasoning.slice(-UI.reasoningTailChars)}</Text>
           ) : null}
           {liveText ? <Text>{liveText}</Text> : null}
-          {liveTools.map((tool) => (
-            <Text key={tool.id} dimColor>
-              {"  ".repeat(tool.depth + 1)}running {tool.name} {tool.summary}...
-            </Text>
-          ))}
+          {liveLines(liveTools, UI.liveDoneChildren).map((line) =>
+            line.kind === "more" ? (
+              <Text key={`more-${line.depth}-${line.count}`} dimColor>
+                {"  ".repeat(line.depth + 1)}... {line.count} more done
+              </Text>
+            ) : line.tool.ok === undefined ? (
+              <Text key={line.tool.id} dimColor>
+                {"  ".repeat(line.tool.depth + 1)}running {line.tool.name}{" "}
+                {line.tool.summary}...
+              </Text>
+            ) : (
+              <ItemView
+                key={line.tool.id}
+                item={{
+                  id: 0,
+                  kind: "tool",
+                  name: line.tool.name,
+                  summary: line.tool.summary,
+                  ok: line.tool.ok,
+                  depth: line.tool.depth,
+                }}
+              />
+            ),
+          )}
           {!liveText && !liveReasoning && liveTools.length === 0 ? (
             <Text dimColor>thinking... (ctrl-c to stop)</Text>
           ) : null}
