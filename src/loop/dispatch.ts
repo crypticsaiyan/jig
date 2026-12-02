@@ -30,9 +30,14 @@ async function runOne(
     };
   }
   const events = ctx.events;
-  if (events?.onToolStart) events.onToolStart(toolCall, ctx.depth);
-  const content = await registry.run(toolCall.name, toolCall.arguments, ctx);
-  if (events?.onToolResult) events.onToolResult(toolCall, content, ctx.depth);
+  if (events?.onToolStart)
+    events.onToolStart(toolCall, ctx.depth, ctx.parentId);
+  const content = await registry.run(toolCall.name, toolCall.arguments, {
+    ...ctx,
+    callId: toolCall.toolCallId,
+  });
+  if (events?.onToolResult)
+    events.onToolResult(toolCall, content, ctx.depth, ctx.parentId);
   return { type: "tool", toolCallId: toolCall.toolCallId, content };
 }
 

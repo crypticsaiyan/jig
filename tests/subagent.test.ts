@@ -74,7 +74,7 @@ describe("subagent", () => {
     expect(ctx.budget.costUsd).toBeCloseTo(0.002); // parent call + child call
   });
 
-  test("child tool events arrive at depth 1", async () => {
+  test("child tool events arrive at depth 1, tagged with their parent", async () => {
     const events: string[] = [];
     await runLoop({
       userMessage: { type: "user", content: "go" },
@@ -86,10 +86,10 @@ describe("subagent", () => {
       config: testConfig,
       ctx: makeCtx({
         events: {
-          onToolStart: (call, depth) =>
-            events.push(`start ${call.name} ${depth}`),
-          onToolResult: (call, _r, depth) =>
-            events.push(`result ${call.name} ${depth}`),
+          onToolStart: (call, depth, parentId) =>
+            events.push(`start ${call.name} ${depth} ${parentId}`),
+          onToolResult: (call, _r, depth, parentId) =>
+            events.push(`result ${call.name} ${depth} ${parentId}`),
         },
       }),
       tools: parentTools(
@@ -97,10 +97,10 @@ describe("subagent", () => {
       ),
     });
     expect(events).toEqual([
-      "start subagent 0",
-      "start echo 1",
-      "result echo 1",
-      "result subagent 0",
+      "start subagent 0 undefined",
+      "start echo 1 call_subagent",
+      "result echo 1 call_subagent",
+      "result subagent 0 undefined",
     ]);
   });
 });

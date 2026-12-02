@@ -77,11 +77,12 @@ export function createSubagentTool(
             ...ctx,
             permissions: { ...ctx.permissions, projectRoot: root },
             depth: ctx.depth + 1,
+            parentId: ctx.callId,
             events: {
-              onToolStart: (call, depth) =>
-                ctx.events?.onToolStart?.(call, depth),
-              onToolResult: (call, result, depth) =>
-                ctx.events?.onToolResult?.(call, result, depth),
+              onToolStart: (call, depth, parentId) =>
+                ctx.events?.onToolStart?.(call, depth, parentId),
+              onToolResult: (call, result, depth, parentId) =>
+                ctx.events?.onToolResult?.(call, result, depth, parentId),
             },
           },
         });

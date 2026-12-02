@@ -42,6 +42,8 @@ export type RunContext = {
   budget: TokenBudget;
   depth: number;
   events?: LoopEvents;
+  callId?: string; // the tool call being run
+  parentId?: string | undefined; // the sub-agent call this run belongs to
 };
 
 // loop input format
@@ -78,8 +80,14 @@ export interface LoopOutput {
 export interface LoopEvents {
   onText?: (chunk: string) => void;
   onReasoning?: (chunk: string) => void;
-  onToolStart?: (call: ToolCall, depth: number) => void;
-  onToolResult?: (call: ToolCall, result: string, depth: number) => void;
+  // parentId: the sub-agent call that made this call, if any
+  onToolStart?: (call: ToolCall, depth: number, parentId?: string) => void;
+  onToolResult?: (
+    call: ToolCall,
+    result: string,
+    depth: number,
+    parentId?: string,
+  ) => void;
 }
 
 export interface LoopState {
