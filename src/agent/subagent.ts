@@ -63,7 +63,12 @@ export function createSubagentTool(
           userMessage: { type: "user", content: prompt },
           systemPrompt: {
             type: "system",
-            content: systemPrompt.content + note,
+            // the env section must name the folder the child really works in
+            content:
+              systemPrompt.content.replace(
+                `Working directory: ${ctx.permissions.projectRoot}`,
+                `Working directory: ${root}`,
+              ) + note,
           },
           complete: deps.complete,
           config: deps.config,
@@ -94,7 +99,7 @@ export function createSubagentTool(
       try {
         const out = await run(
           wt.path,
-          `\nYour working directory is ${wt.path}, a private copy of the project. Use relative paths. Your changes are applied to the user's project when you finish.\n`,
+          "\nYour working directory is a private copy of the project. Use relative paths. Your changes are applied to the user's project when you finish.\n",
         );
         if (out.stopReason === "interrupted")
           return { report: report(out), stopReason: out.stopReason }; // half-done: not applied

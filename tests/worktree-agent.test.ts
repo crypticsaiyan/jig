@@ -51,8 +51,12 @@ const slowWrite: Tool<{ path: z.ZodString; content: z.ZodString }, string> = {
   },
 };
 
+// system prompts the children were given
+const childPrompts: string[] = [];
+
 // child model: each sub-agent writes the file its prompt names, then reports
 const childModel: CompleteStreamFunc = async (messages) => {
+  childPrompts.push(String(messages[0]?.content));
   const prompt = messages.find((m) => m.type === "user")?.content ?? "";
   const [path, content] = prompt.split(" ");
   const done = messages.some((m: AgentMessage) => m.type === "tool");
@@ -114,6 +118,42 @@ const worktreeCount = (root: string) =>
   sh(["git", "worktree", "list"], root).trim().split("\n").length;
 
 describe("sub-agents in worktrees", () => {
+  test("the child's prompt names its worktree, not the user's folder", async () => {
+    const root = repo();
+    childPrompts.length = 0;
+    const prompt = (dir: string) => ({
+      type: "system" as const,
+      content: `rules\n- Working directory: ${dir}\n`,
+    });
+    const tools = createRegistry([
+      createSubagentTool({
+        complete: childModel,
+        config: testConfig,
+        tools: createRegistry([slowWrite]),
+        systemPrompt: prompt(root),
+        worktree: true,
+      }),
+    ]);
+    await runLoop({
+      userMessage: { type: "user", content: "go" },
+      systemPrompt,
+      complete: scripted([callSubagents(["a.txt A"]), reply("done")]),
+      config: testConfig,
+      ctx: makeCtx({
+        permissions: {
+          allowList: [],
+          projectRoot: root,
+          sandbox: false,
+          network: false,
+        },
+      }),
+      tools,
+    });
+    expect(childPrompts[0]).toContain("Working directory: ");
+    expect(childPrompts[0]).not.toContain(`Working directory: ${root}\n`);
+    expect(childPrompts[0]).toMatch(/Working directory: .*jig-wt-agent-/);
+  });
+
   test("changes land in the user's folder and the worktree is removed", async () => {
     const root = repo();
     const { results } = await runParent(root, ["a.txt A"]);
