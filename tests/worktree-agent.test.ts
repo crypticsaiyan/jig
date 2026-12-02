@@ -152,6 +152,10 @@ describe("sub-agents in worktrees", () => {
     expect(childPrompts[0]).toContain("Working directory: ");
     expect(childPrompts[0]).not.toContain(`Working directory: ${root}\n`);
     expect(childPrompts[0]).toMatch(/Working directory: .*jig-wt-agent-/);
+    // paths into the user's folder are mapped to the copy
+    expect(childPrompts[0]).toContain(
+      `under ${root} are the same files in your copy`,
+    );
   });
 
   test("changes land in the user's folder and the worktree is removed", async () => {

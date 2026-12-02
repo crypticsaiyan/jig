@@ -47,7 +47,7 @@ export function createSubagentTool(
     description:
       "Delegate a self-contained subtask (searching the codebase, investigating, reading many files) to a sub-agent with a fresh context. It sees none of this conversation, so the prompt must include everything it needs: goal, relevant paths, what to report back. Returns only its final report. Use it when the work needs many tool calls whose details you do not need." +
       (deps.worktree
-        ? " Each sub-agent works in a private copy of the project, so several can run at once: for independent tasks, call it several times in the same turn. Their changes are applied to the project when each finishes; changes clashing with others come back as conflicts to resolve."
+        ? " Each sub-agent works in a private copy of the project, so give paths relative to the project, and several can run at once: for independent tasks, call it several times in the same turn. Their changes are applied to the project when each finishes; changes clashing with others come back as conflicts to resolve."
         : ""),
     parameters: z.object({
       prompt: z
@@ -99,7 +99,7 @@ export function createSubagentTool(
       try {
         const out = await run(
           wt.path,
-          "\nYour working directory is a private copy of the project. Use relative paths. Your changes are applied to the user's project when you finish.\n",
+          `\nYour working directory is a private copy of the project at ${root}. Paths the task gives under ${root} are the same files in your copy: use them relative to your working directory (${root}/src/a.ts -> src/a.ts). Your changes are applied to the user's project when you finish.\n`,
         );
         if (out.stopReason === "interrupted")
           return { report: report(out), stopReason: out.stopReason }; // half-done: not applied
