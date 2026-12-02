@@ -92,6 +92,24 @@ describe("worktree", () => {
     expect(read(root, "g.txt")).toBe("G-agent\n");
   });
 
+  test("jig started in a subfolder: the agent gets the same subfolder", async () => {
+    const top = repo();
+    mkdirSync(join(top, "app"));
+    writeFileSync(join(top, "app/main.ts"), "old\n");
+    sh(["git", "add", "."], top);
+    sh(["git", "commit", "-qm", "app"], top);
+    const root = join(top, "app"); // jig's project folder
+
+    const wt = await createWorktree(root, "t");
+    expect(read(wt.path, "main.ts")).toBe("old\n");
+    writeFileSync(join(wt.path, "notes.txt"), "from agent\n");
+
+    const result = await applyChanges(root, wt);
+    expect(result.applied).toEqual(["app/notes.txt"]);
+    expect(read(root, "notes.txt")).toBe("from agent\n");
+    expect(existsSync(join(top, "notes.txt"))).toBe(false);
+  });
+
   test("no changes: nothing applied", async () => {
     const root = repo();
     const wt = await createWorktree(root, "t");

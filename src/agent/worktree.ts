@@ -4,12 +4,13 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, symlinkSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { TOOLS } from "../config";
 
 export type Worktree = {
-  path: string; // where the agent works
+  path: string; // where the agent works (same subfolder as the user's project)
+  top: string; // the copy's top folder, where git runs
   base: string; // starting commit, incl. uncommitted edits
 };
 
@@ -77,27 +78,32 @@ export function createWorktree(root: string, name: string): Promise<Worktree> {
     const base =
       snapshot || (await git(["rev-parse", "HEAD"], root)).stdout.trim();
 
-    const path = mkdtempSync(join(tmpdir(), `jig-wt-${name}-`));
-    await git(["worktree", "add", "--detach", path, base], root);
+    const top = mkdtempSync(join(tmpdir(), `jig-wt-${name}-`));
+    await git(["worktree", "add", "--detach", top, base], root);
+    // jig may run in a subfolder of the repo: same subfolder in the copy
+    const prefix = (
+      await git(["rev-parse", "--show-prefix"], root)
+    ).stdout.trim();
+    const path = resolve(top, prefix);
 
     // share dependencies so tests run
     const deps = join(root, "node_modules");
     if (existsSync(deps)) symlinkSync(deps, join(path, "node_modules"));
-    return { path, base };
+    return { path, top, base };
   });
 }
 
 // the agent's changes as a patch
 export async function collectPatch(wt: Worktree): Promise<string> {
-  await git(["add", "-A", "--", ".", ":(exclude)node_modules"], wt.path);
-  return (await git(["diff", "--cached", "--binary", wt.base], wt.path)).stdout;
+  await git(["add", "-A", "--", ".", ":(exclude,glob)**/node_modules"], wt.top);
+  return (await git(["diff", "--cached", "--binary", wt.base], wt.top)).stdout;
 }
 
 // changed files: A added, M modified, D deleted
 async function changedFiles(wt: Worktree): Promise<[string, string][]> {
   const { stdout: out } = await git(
     ["diff", "--cached", "--name-status", "--no-renames", wt.base],
-    wt.path,
+    wt.top,
   );
   return out
     .split("\n")
@@ -113,7 +119,7 @@ async function mergeOne(
   file: string,
 ): Promise<boolean> {
   const mine = join(root, file);
-  const theirs = join(wt.path, file);
+  const theirs = join(wt.top, file);
   if (status === "A") {
     if (existsSync(mine)) return false; // both sides created it
     await mkdir(dirname(mine), { recursive: true });
@@ -141,6 +147,8 @@ async function mergeOne(
 
 export function applyChanges(root: string, wt: Worktree): Promise<ApplyResult> {
   return locked(async () => {
+    // patch paths are relative to the repo's top, so apply from there
+    root = (await git(["rev-parse", "--show-toplevel"], root)).stdout.trim();
     const patch = await collectPatch(wt);
     const files = await changedFiles(wt);
     if (!patch.trim()) return { applied: [], conflicts: [] };
@@ -166,7 +174,7 @@ export function applyChanges(root: string, wt: Worktree): Promise<ApplyResult> {
 export function removeWorktree(root: string, wt: Worktree): Promise<void> {
   return locked(async () => {
     // fine if already gone
-    await git(["worktree", "remove", "--force", wt.path], root, {
+    await git(["worktree", "remove", "--force", wt.top], root, {
       check: false,
     });
     await git(["worktree", "prune"], root, { check: false });
