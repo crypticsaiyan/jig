@@ -7,4 +7,6 @@ export type Session = {
   updatedAt: string;
   title: string;
   state: LoopState | undefined;
+  checkpoints?: string[]; // snapshot ids, one per turn, oldest first
+  undone?: string[]; // snapshots taken by /undo, for /redo
 };

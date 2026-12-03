@@ -1,6 +1,6 @@
 export type Item =
   | { id: number; kind: "banner" }
-  | { id: number; kind: "user" | "assistant" | "error"; text: string }
+  | { id: number; kind: "user" | "assistant" | "error" | "info"; text: string }
   | {
       id: number;
       kind: "tool";

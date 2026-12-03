@@ -42,6 +42,8 @@ export function ItemView({ item }: { item: Item }) {
           <Markdown text={item.text} />
         </Labeled>
       );
+    case "info":
+      return <Text dimColor>{item.text}</Text>;
     case "error":
       return (
         <Labeled label="err:" color="red">

@@ -23,10 +23,14 @@ export function createSession(title: string): Session {
   };
 }
 
+export function sessionPath(session: Session): string {
+  return `${SESSION_DIR}/${session.id.replace(/[:.]/g, "-")}.json`;
+}
+
 export async function saveSession(session: Session): Promise<void> {
   await mkdir(SESSION_DIR, { recursive: true });
 
-  const savePath = `${SESSION_DIR}/${session.id.replace(/[:.]/g, "-")}.json`;
+  const savePath = sessionPath(session);
   const tmpPath = `${savePath}.tmp`; // atomic write
 
   try {
@@ -56,12 +60,16 @@ export async function loadLatestSession(): Promise<Session | undefined> {
     .at(-1);
   if (!latest) return undefined;
 
+  return readSession(`${SESSION_DIR}/${latest}`);
+}
+
+// undefined if missing, unreadable or an old version
+export async function readSession(path: string): Promise<Session | undefined> {
   try {
-    const raw = await readFile(`${SESSION_DIR}/${latest}`, "utf-8");
-    const content = JSON.parse(raw) as Session;
+    const content = JSON.parse(await readFile(path, "utf-8")) as Session;
     if (content.version != LATEST_VERSION) return undefined;
     return content;
   } catch {
-    return undefined; // unreadable or broken JSON
+    return undefined;
   }
 }

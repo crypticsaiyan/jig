@@ -18,6 +18,7 @@ import type { LoopConfig } from "../loop/types";
 import { StatusBar } from "./StatusBar";
 import type { Registry } from "../tool/types";
 import { runTurn } from "../loop/turn";
+import { redoTurn, undoTurn } from "../checkpoint/undo";
 import { liveLines, subtree, type LiveTool } from "./liveTools";
 
 type Props = {
@@ -27,6 +28,7 @@ type Props = {
   tools: Registry;
   permissions: PermSession; // allowList grows as the user picks "allow always"
   complete: CompleteStreamFunc;
+  checkpoints: boolean; // git available: snapshot each turn for /undo
 };
 
 let nextId = 1;
@@ -38,6 +40,7 @@ export function App({
   tools,
   permissions,
   complete,
+  checkpoints,
 }: Props) {
   const { exit } = useApp();
   const { stdout } = useStdout();
@@ -83,7 +86,7 @@ export function App({
   const [selected, setSelected] = useState(0);
   const sessionRef = useRef(session);
 
-  function push(kind: "user" | "assistant" | "error", text: string) {
+  function push(kind: "user" | "assistant" | "error" | "info", text: string) {
     const id = nextId++;
     setItems((prev) => [...prev, { id, kind, text }]);
   }
@@ -140,7 +143,48 @@ export function App({
     setSelected(0);
   }
 
+  // /undo and /redo: files and conversation together
+  async function rewind(command: "/undo" | "/redo") {
+    setInput("");
+    if (!checkpoints) {
+      push("error", "undo needs git installed");
+      return;
+    }
+    setRunning(true);
+    try {
+      const before = sessionRef.current;
+      const result =
+        command === "/undo"
+          ? await undoTurn(before, permissions.projectRoot)
+          : await redoTurn(before, permissions.projectRoot);
+      if (!result) {
+        push("info", `nothing to ${command.slice(1)}`);
+        return;
+      }
+      sessionRef.current = result.session;
+      const files = result.files.length
+        ? `files restored: ${result.files.join(", ")}`
+        : "no files changed";
+      if (command === "/undo") {
+        // the undone turn starts right after the restored history
+        const from = result.session.state?.messages.length ?? 0;
+        const asked = before.state?.messages[from]?.content ?? "";
+        push(
+          "info",
+          `undid the turn "${asked.slice(0, UI.titleMaxChars)}"; ${files}`,
+        );
+      } else {
+        push("info", `redid the last undone turn; ${files}`);
+      }
+    } catch (e) {
+      push("error", e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false);
+    }
+  }
+
   async function submit(text: string) {
+    if (text === "/undo" || text === "/redo") return rewind(text);
     // submits the user query to runTurn
     const controller = new AbortController();
     abortRef.current = controller;
@@ -152,10 +196,10 @@ export function App({
     setRunning(true);
 
     try {
-      const { result, budget, saveError } = await runTurn(
+      const { result, budget, saveError, checkpointError } = await runTurn(
         text,
         sessionRef.current,
-        { complete, systemPrompt, config, tools, permissions },
+        { complete, systemPrompt, config, tools, permissions, checkpoints },
         {
           asker,
           signal: controller.signal,
@@ -186,6 +230,8 @@ export function App({
         },
       );
       if (saveError) push("error", "cant save session: " + saveError);
+      if (checkpointError)
+        push("error", "no undo point for this turn: " + checkpointError);
       setSpent((prev) => ({
         costUsd: prev.costUsd + budget.costUsd,
         promptTokens: prev.promptTokens + budget.promptTokens,

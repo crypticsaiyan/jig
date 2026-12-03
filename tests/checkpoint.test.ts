@@ -1,0 +1,134 @@
+import { describe, expect, test } from "bun:test";
+import { execFile } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+const SRC = join(import.meta.dir, "../src");
+
+// a project that is also the user's own git repo, with one commit
+async function project(): Promise<{ root: string; home: string }> {
+  const root = mkdtempSync(join(tmpdir(), "jig-cp-"));
+  const home = mkdtempSync(join(tmpdir(), "jig-cp-home-"));
+  writeFileSync(join(root, "a.txt"), "original a\n");
+  writeFileSync(join(root, "b.txt"), "original b\n");
+  mkdirSync(join(root, "node_modules"));
+  writeFileSync(join(root, "node_modules/dep.js"), "dep\n");
+  const git = (...args: string[]) => execFileAsync("git", args, { cwd: root });
+  await git("init", "-q");
+  await git("add", "a.txt", "b.txt");
+  await git(
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-qm",
+    "init",
+  );
+  return { root, home };
+}
+
+// session paths come from cwd and the shadow repo from HOME, so run in a fresh process
+async function inProject(root: string, home: string, code: string) {
+  const { stdout } = await execFileAsync("bun", ["-e", code], {
+    cwd: root,
+    env: { ...process.env, HOME: home },
+  });
+  return JSON.parse(stdout.trim().split("\n").at(-1)!);
+}
+
+const read = (root: string, file: string) =>
+  readFileSync(join(root, file), "utf-8");
+
+describe("checkpoints", () => {
+  test("restore brings back edited, deleted and new files", async () => {
+    const { root, home } = await project();
+    const userGit = async (...args: string[]) =>
+      (await execFileAsync("git", args, { cwd: root })).stdout;
+    const statusBefore = await userGit("status", "--porcelain");
+
+    const files = await inProject(
+      root,
+      home,
+      `
+import { rmSync, writeFileSync } from "node:fs";
+import { restore, snapshot } from "${SRC}/checkpoint/shadow";
+const session = ".jig/sessions/none.json";
+const id = await snapshot(process.cwd(), session);
+// what an agent turn might do, through bash or file tools
+writeFileSync("a.txt", "changed a\\n");
+rmSync("b.txt");
+writeFileSync("c.txt", "new c\\n");
+writeFileSync("node_modules/dep.js", "changed dep\\n");
+console.log(JSON.stringify(await restore(process.cwd(), id, session)));
+`,
+    );
+
+    expect(files.sort()).toEqual(["a.txt", "b.txt", "c.txt"]);
+    expect(read(root, "a.txt")).toBe("original a\n");
+    expect(read(root, "b.txt")).toBe("original b\n");
+    expect(existsSync(join(root, "c.txt"))).toBe(false);
+    expect(read(root, "node_modules/dep.js")).toBe("changed dep\n"); // never snapshotted
+    // the user's own repo saw nothing
+    expect(await userGit("status", "--porcelain")).toBe(statusBefore);
+    expect((await userGit("rev-list", "--count", "HEAD")).trim()).toBe("1");
+    expect(await userGit("stash", "list")).toBe("");
+  });
+
+  test("undo and redo move files and conversation together", async () => {
+    const { root, home } = await project();
+    mkdirSync(join(root, ".jig/sessions"), { recursive: true });
+    writeFileSync(join(root, ".jig/sessions/other.json"), "other session");
+
+    const steps = await inProject(
+      root,
+      home,
+      `
+import { readFileSync, writeFileSync } from "node:fs";
+import { snapshot } from "${SRC}/checkpoint/shadow";
+import { redoTurn, undoTurn } from "${SRC}/checkpoint/undo";
+import { createSession, saveSession, sessionPath } from "${SRC}/session/store";
+const root = process.cwd();
+const state = (n) => {
+  const messages = Array.from({ length: n }, (_, i) => ({ type: "user", content: "turn " + (i + 1) }));
+  return { messages, view: messages, summary: { type: "assistant", content: "" }, summarizedUpTo: -1, lastPromptTokens: 0 };
+};
+// two turns, each snapshotted first, like runTurn does
+let s = createSession("");
+for (const n of [1, 2]) {
+  s.checkpoints = [...(s.checkpoints ?? []), await snapshot(root, sessionPath(s))];
+  writeFileSync("a.txt", "turn " + n + "\\n");
+  s.state = state(n);
+  await saveSession(s);
+}
+const look = (r) => r && ({ a: readFileSync("a.txt", "utf-8"), messages: r.session.state?.messages.length ?? 0, files: r.files });
+const steps = [];
+for (const step of ["undo", "undo", "undo", "redo", "redo", "redo"]) {
+  const r = step === "undo" ? await undoTurn(s, root) : await redoTurn(s, root);
+  steps.push(r ? look(r) : null);
+  if (r) s = r.session;
+}
+console.log(JSON.stringify(steps));
+`,
+    );
+
+    expect(steps).toEqual([
+      { a: "turn 1\n", messages: 1, files: ["a.txt"] },
+      { a: "original a\n", messages: 0, files: ["a.txt"] },
+      null, // nothing left to undo
+      { a: "turn 1\n", messages: 1, files: ["a.txt"] },
+      { a: "turn 2\n", messages: 2, files: ["a.txt"] },
+      null, // nothing left to redo
+    ]);
+    expect(read(root, ".jig/sessions/other.json")).toBe("other session");
+  });
+});

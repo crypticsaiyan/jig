@@ -2,7 +2,8 @@ import type { SystemMessage } from "../provider";
 import type { CompleteStreamFunc } from "../provider/types";
 import type { Asker, PermSession } from "../permission/types";
 import type { Session } from "../session";
-import { saveSession } from "../session/store";
+import { saveSession, sessionPath } from "../session/store";
+import { snapshot } from "../checkpoint/shadow";
 import type { Registry } from "../tool/types";
 import { TOOLS, UI } from "../config";
 import { runLoop } from "./loop";
@@ -15,6 +16,7 @@ export type TurnDeps = {
   config: LoopConfig;
   tools: Registry;
   permissions: PermSession;
+  checkpoints?: boolean; // snapshot before each turn, for /undo
 };
 
 // differs per caller (UI or headless)
@@ -28,6 +30,7 @@ export type TurnResult = {
   result: LoopOutput;
   budget: TokenBudget; // what the turn spent, sub-agents included
   saveError?: string;
+  checkpointError?: string; // the turn ran, but /undo can't go back past it
 };
 
 // one user message: run the loop, update the session, save it
@@ -46,6 +49,20 @@ export async function runTurn(
     cachedTokens: 0,
     cacheWriteTokens: 0,
   };
+  let checkpointError: string | undefined;
+  if (deps.checkpoints) {
+    try {
+      const id = await snapshot(
+        deps.permissions.projectRoot,
+        sessionPath(session),
+      );
+      session.checkpoints = [...(session.checkpoints ?? []), id];
+      session.undone = []; // a new turn ends the redo chain
+    } catch (error) {
+      checkpointError = String(error);
+    }
+  }
+
   session.updatedAt = Date.now().toString();
   if (session.title === "") session.title = text.slice(0, UI.titleMaxChars);
 
@@ -87,5 +104,6 @@ export async function runTurn(
     result,
     budget,
     ...(saveError ? { saveError } : {}),
+    ...(checkpointError ? { checkpointError } : {}),
   };
 }

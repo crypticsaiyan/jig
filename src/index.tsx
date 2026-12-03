@@ -7,6 +7,7 @@ import { CONFIG, PROVIDER, SANDBOX } from "./config";
 import { localTools, createRegistry } from "./tool";
 import { createSubagentTool } from "./agent/subagent";
 import { isGitRepo } from "./agent/worktree";
+import { canSnapshot } from "./checkpoint/shadow";
 import { completeStream, withRetry } from "./provider";
 import { runHeadless } from "./headless";
 import type { PermSession } from "./permission/types";
@@ -150,6 +151,7 @@ render(
     tools={tools}
     permissions={permissions}
     complete={complete}
+    checkpoints={await canSnapshot()}
   />,
   {
     exitOnCtrlC: false,
