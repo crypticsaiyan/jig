@@ -23,4 +23,4 @@ export const NOT_SENSITIVE = /^\.env\.(example|sample|template)$/i;
 
 // project paths that run or load later, outside the sandbox (git hooks, git config, skills);
 // writes always ask, and the sandbox mounts them read-only
-export const PROTECTED = [".git/hooks", ".git/config", ".jig"];
+export const PROTECTED = [".git/hooks", ".git/config", ".jig", "AGENTS.md"];

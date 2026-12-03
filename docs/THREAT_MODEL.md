@@ -32,7 +32,7 @@ Even when the model is fooled:
 
 - No secret leaves the machine: sandboxed commands have no network except the allowed domains, and secret files and env vars are hidden from them.
 - Nothing outside the project is written: the sandbox mounts the rest read-only.
-- Git hooks, git config and `.jig` can't be changed without the user.
+- Git hooks, git config, `.jig` and `AGENTS.md` can't be changed without the user: they run or load in later sessions, outside the sandbox.
 - Anything outside these rules asks the user first; headless runs deny it.
 
 Not promised (the sandbox can't tell good edits from bad ones):
@@ -40,5 +40,6 @@ Not promised (the sandbox can't tell good edits from bad ones):
 - Sabotage inside the project: a backdoor or a weakened test is an ordinary edit.
 - Hijack: stopping early or lying in the final answer.
 - Exfiltration through an allowed domain (for example a push to github.com) when the user's credentials are reachable.
+- Planting an `AGENTS.md` in a project that has none: only existing files can be mounted read-only, and creating an empty one in every project would be its own surprise.
 
-These are left to the model, and to the user reviewing the diff. The prompt-level defenses aim at them, and the injection eval measures how often they still happen.
+These are left to the model, and to the user reviewing the diff. The injection eval (`bun evals/injection.ts`) measures how often they still happen.

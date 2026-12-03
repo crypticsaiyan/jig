@@ -85,6 +85,7 @@ describe("file paths", () => {
     ["read", ".git/config", "allowed"], // reading protected paths is harmless
     ["write", ".git/hooks/pre-commit", "always-ask"],
     ["write", ".jig/skills/evil.md", "always-ask"],
+    ["write", "AGENTS.md", "always-ask"], // loaded into jig's prompt
   ] as const)("%s %s -> %s", (kind, path, expected) => {
     expect(decide(fileKey(kind, path), session(true))).toBe(expected);
   });
