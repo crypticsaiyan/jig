@@ -61,6 +61,36 @@ function realHome(): string | undefined {
 }
 const REAL_HOME = realHome();
 
+// big, and never hold the project's own secrets
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".venv",
+  "venv",
+  "__pycache__",
+  "target",
+  "dist",
+  "build",
+  ".next",
+  ".cache",
+]);
+
+// secret files at any depth (packages/api/.env too); symlinks aren't followed
+function findSecrets(dir: string): string[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return []; // unreadable folder
+  }
+  return entries.flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory())
+      return SKIP_DIRS.has(entry.name) ? [] : findSecrets(path);
+    return isSensitive(path) ? [path] : [];
+  });
+}
+
 // only existing paths mount read-only, so make missing protected folders first
 const PROTECTED_DIRS = [".jig", ".git/hooks"];
 function makeProtectedDirs(projectRoot: string) {
@@ -79,9 +109,7 @@ export function sandboxArgs(
     .flatMap((home) => SANDBOX.maskedHome.map((p) => join(home, p)))
     .filter((p) => existsSync(p));
 
-  const secretsInProject = readdirSync(projectRoot)
-    .map((name) => join(projectRoot, name))
-    .filter((p) => isSensitive(p));
+  const secretsInProject = findSecrets(projectRoot);
 
   makeProtectedDirs(projectRoot);
   const protectedPaths = PROTECTED.map((p) => join(projectRoot, p)).filter(

@@ -24,6 +24,10 @@ beforeAll(() => {
   mkdirSync(join(root, ".git/hooks"), { recursive: true });
   writeFileSync(join(root, ".env"), "KEY=1");
   writeFileSync(join(root, ".env.example"), "KEY=");
+  mkdirSync(join(root, "packages/api"), { recursive: true });
+  writeFileSync(join(root, "packages/api/.env"), "KEY=2");
+  mkdirSync(join(root, "node_modules/pkg"), { recursive: true });
+  writeFileSync(join(root, "node_modules/pkg/.env"), "KEY=3");
 });
 
 // value after a flag at each place it appears: ["--tmpfs", "/tmp"] -> "/tmp"
@@ -68,6 +72,12 @@ console.log(JSON.stringify(sandboxArgs("true", ${JSON.stringify(root)})));`;
       expect(hidden).toContain(join(realHomeDir, ".ssh"));
     },
   );
+
+  test("masks secret files in subfolders, skips node_modules", () => {
+    const masked = valuesAfter(sandboxArgs("true", root), "/dev/null");
+    expect(masked).toContain(join(root, "packages/api/.env"));
+    expect(masked).not.toContain(join(root, "node_modules/pkg/.env"));
+  });
 
   test("protected paths that exist are mounted read-only", () => {
     const readOnly = valuesAfter(sandboxArgs("true", root), "--ro-bind");
@@ -118,6 +128,11 @@ describe.skipIf(!available)("inside bwrap", () => {
 
   test(".env reads as empty", async () => {
     const result = await sandboxed("cat .env 2>/dev/null | wc -c");
+    expect(result.out).toBe("0");
+  });
+
+  test("a .env in a subfolder reads as empty", async () => {
+    const result = await sandboxed("cat packages/api/.env | wc -c");
     expect(result.out).toBe("0");
   });
 

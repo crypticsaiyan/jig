@@ -21,14 +21,14 @@ export const bashTool: Tool<
   { stdout: string; stderr: string; exitCode: number }
 > = {
   name: "bash",
-  description: `Run a shell command in the project directory. Returns stdout, stderr and exitCode; a failing command (non-zero exitCode) still returns its output, so read stderr to fix the problem. Use it for search (grep, find, ls), running tests, typecheck and other non-interactive commands. Output is truncated if long, so narrow the command (head, grep, wc). No interactive commands; stdin is closed and commands are killed after ${TOOLS.bashTimeoutMs / 1000}s, so don't start servers or watch modes. Commands run in a sandbox when available: the project and /tmp are writable, the rest of the filesystem is read-only, secrets are hidden and the only network is HTTPS to ${SANDBOX.allowedDomains.join(", ")} (when available), enough for package installs and git clone over https. Pipes and chaining are fine inside it. Without the sandbox, pipes, chaining and redirects need user approval, so prefer simple commands. If a command needs other sites, git over ssh, git push, or files outside the project, set unsandboxed: true; the user is asked first.`,
+  description: `Run a shell command in the project directory. Returns stdout, stderr and exitCode; a failing command (non-zero exitCode) still returns its output, so read stderr to fix the problem. Use it for search (grep, find, ls), running tests, typecheck and other non-interactive commands. Output is truncated if long, so narrow the command (head, grep, wc). No interactive commands; stdin is closed and commands are killed after ${TOOLS.bashTimeoutMs / 1000}s, so don't start servers or watch modes. Commands run in a sandbox when available: the project and /tmp are writable, the rest of the filesystem is read-only, secret files (.env files anywhere in the project, keys, cloud credentials) read as empty, jig's environment variables are cleared, and the only network is HTTPS to ${SANDBOX.allowedDomains.join(", ")} (when available), enough for package installs and git clone over https. Pipes and chaining are fine inside it. Without the sandbox, pipes, chaining and redirects need user approval, so prefer simple commands. If a command needs other sites, git over ssh, git push, files outside the project, or the real values in .env (for example tests or scripts that fail because a key or URL is missing), set unsandboxed: true; the user is asked first.`,
   parameters: z.object({
     command: z.string().describe("single non-interactive shell command to run"),
     unsandboxed: z
       .boolean()
       .optional()
       .describe(
-        "run outside the sandbox; only for network access or files outside the project",
+        "run outside the sandbox; only for network access, files outside the project, or real .env values",
       ),
   }),
   getPermissionKey: ({ command, unsandboxed }) => ({
