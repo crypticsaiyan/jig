@@ -1,12 +1,10 @@
 // a private git worktree for a writing sub-agent, and applying its changes back
 
-import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, symlinkSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { promisify } from "node:util";
-import { TOOLS } from "../config";
+import { git } from "../util/git";
 
 export type Worktree = {
   path: string; // where the agent works (same subfolder as the user's project)
@@ -18,43 +16,6 @@ export type ApplyResult = {
   applied: string[]; // files changed
   conflicts: string[];
 };
-
-const execFileAsync = promisify(execFile);
-
-type ExecFailure = Error & {
-  code?: number | string;
-  stdout?: string;
-  stderr?: string;
-};
-
-// throws on failure unless check is false (exit code is then the answer)
-async function git(
-  args: string[],
-  cwd: string,
-  { input, check = true }: { input?: string; check?: boolean } = {},
-): Promise<{ stdout: string; stderr: string; code: number }> {
-  let result: { stdout: string; stderr: string; code: number };
-  try {
-    const running = execFileAsync("git", args, {
-      cwd,
-      maxBuffer: TOOLS.bashMaxBufferBytes,
-    });
-    running.child.stdin?.end(input); // patch for git apply, else just closed
-    const { stdout, stderr } = await running;
-    result = { stdout, stderr, code: 0 };
-  } catch (error) {
-    const failure = error as ExecFailure;
-    if (typeof failure.code !== "number") throw error; // git itself couldn't run
-    result = {
-      stdout: failure.stdout ?? "",
-      stderr: failure.stderr ?? "",
-      code: failure.code,
-    };
-  }
-  if (check && result.code !== 0)
-    throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
-  return result;
-}
 
 // git allows one operation per repo at a time
 let queue: Promise<unknown> = Promise.resolve();
