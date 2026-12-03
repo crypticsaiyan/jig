@@ -2,9 +2,9 @@
 // whole filesystem read-only, project and /tmp writable, secrets and env hidden, no network
 
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { SANDBOX } from "../config";
 import { isSensitive } from "../permission/path";
 import { PROTECTED } from "../permission/policy";
@@ -61,6 +61,13 @@ function realHome(): string | undefined {
 }
 const REAL_HOME = realHome();
 
+// only existing paths mount read-only, so make missing protected folders first
+const PROTECTED_DIRS = [".jig", ".git/hooks"];
+function makeProtectedDirs(projectRoot: string) {
+  for (const dir of PROTECTED_DIRS.map((d) => join(projectRoot, d)))
+    if (!existsSync(dir) && existsSync(dirname(dir))) mkdirSync(dir);
+}
+
 export function sandboxArgs(
   command: string,
   projectRoot: string,
@@ -76,6 +83,7 @@ export function sandboxArgs(
     .map((name) => join(projectRoot, name))
     .filter((p) => isSensitive(p));
 
+  makeProtectedDirs(projectRoot);
   const protectedPaths = PROTECTED.map((p) => join(projectRoot, p)).filter(
     (p) => existsSync(p),
   );

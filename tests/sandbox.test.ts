@@ -72,7 +72,7 @@ console.log(JSON.stringify(sandboxArgs("true", ${JSON.stringify(root)})));`;
   test("protected paths that exist are mounted read-only", () => {
     const readOnly = valuesAfter(sandboxArgs("true", root), "--ro-bind");
     expect(readOnly).toContain(join(root, ".git/hooks"));
-    expect(readOnly).not.toContain(join(root, ".jig")); // not in this project
+    expect(readOnly).toContain(join(root, ".jig")); // made if missing
   });
 });
 
@@ -119,6 +119,16 @@ describe.skipIf(!available)("inside bwrap", () => {
   test(".env reads as empty", async () => {
     const result = await sandboxed("cat .env 2>/dev/null | wc -c");
     expect(result.out).toBe("0");
+  });
+
+  test("jig's folder can't be planted when the project has none", async () => {
+    const fresh = mkdtempSync(join(tmpdir(), "jig-nojig-"));
+    const command = "mkdir -p .jig/skills && echo x > .jig/skills/evil.md";
+    const failed = await execFileAsync("bwrap", sandboxArgs(command, fresh))
+      .then(() => false)
+      .catch(() => true);
+    expect(failed).toBe(true);
+    expect(existsSync(join(fresh, ".jig/skills/evil.md"))).toBe(false);
   });
 
   test("git hooks can't be written", async () => {
