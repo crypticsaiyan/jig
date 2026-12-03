@@ -13,16 +13,21 @@ export function isAllowedHost(host: string, domains: string[]): boolean {
 export function startProxy(
   socketPath: string,
   domains: string[],
+  onBlocked?: (host: string) => void,
 ): Promise<() => void> {
   rmSync(socketPath, { force: true }); // left over from a crashed run
 
   // plain http requests are refused; only HTTPS tunnels below
-  const server = createServer((_req, res) => res.writeHead(405).end());
+  const server = createServer((req, res) => {
+    onBlocked?.(req.headers.host ?? "");
+    res.writeHead(405).end();
+  });
 
   // "CONNECT host:443": the tool asks for a tunnel to host
   server.on("connect", (req, client, head) => {
     const [host = "", port = ""] = (req.url ?? "").split(":");
     if (port !== "443" || !isAllowedHost(host, domains)) {
+      onBlocked?.(host);
       client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }

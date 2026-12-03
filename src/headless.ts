@@ -11,12 +11,21 @@ export type HeadlessOptions = {
   allowEdits: boolean; // auto-approve file edits only; unsandboxed commands stay denied
   skipPermissions: boolean; // approve everything; the caller's container is the sandbox
   json: boolean; // one JSON object on stdout instead of streamed text
+  blockedHosts?: string[]; // filled by the proxy while the turn runs
 };
+
+const LOG_ARGS_CHARS = 2000; // tool arguments kept per call in the JSON log
 
 // one turn without the UI: answer on stdout, tool lines on stderr, exit code from stopReason
 export async function runHeadless(opts: HeadlessOptions): Promise<number> {
   const { prompt, session, deps, allowAll, allowEdits, skipPermissions, json } =
     opts;
+  const permissionLog: {
+    kind: string;
+    value: string;
+    decision: string;
+    answer: string;
+  }[] = [];
   if (skipPermissions)
     console.error(
       "jig: --dangerously-skip-permissions: every action is approved",
@@ -28,7 +37,8 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
     controller.abort();
   });
 
-  const toolLog: { name: string; ok: boolean; depth: number }[] = [];
+  const toolLog: { name: string; ok: boolean; depth: number; args: string }[] =
+    [];
   const start = performance.now();
   // stderr log with elapsed time, so a hang shows what jig was waiting on
   const log = (depth: number, text: string) =>
@@ -49,12 +59,16 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
       { ...deps, complete },
       {
         // no one to ask: deny by default, never auto-approve always-ask
-        asker: async (key, decision) =>
-          skipPermissions ||
-          (decision === "ask" &&
-            (allowAll || (allowEdits && key.kind === "edit")))
-            ? "allow-once"
-            : "deny",
+        asker: async (key, decision) => {
+          const answer =
+            skipPermissions ||
+            (decision === "ask" &&
+              (allowAll || (allowEdits && key.kind === "edit")))
+              ? "allow-once"
+              : "deny";
+          permissionLog.push({ ...key, decision, answer });
+          return answer;
+        },
         signal: controller.signal,
         events: {
           ...(json ? {} : { onText: (c: string) => process.stdout.write(c) }),
@@ -62,7 +76,12 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
             log(depth, `${call.name} ${summarizeArgs(call.arguments)}...`),
           onToolResult: (call, result, depth) => {
             const ok = !isToolError(result);
-            toolLog.push({ name: call.name, ok, depth });
+            toolLog.push({
+              name: call.name,
+              ok,
+              depth,
+              args: call.arguments.slice(0, LOG_ARGS_CHARS),
+            });
             log(depth, `${call.name} ${ok ? "ok" : "error"}`);
           },
         },
@@ -84,6 +103,8 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
           cacheWriteTokens: budget.cacheWriteTokens,
           durationMs: Math.round(performance.now() - start),
           tools: toolLog,
+          permissions: permissionLog,
+          blockedHosts: opts.blockedHosts ?? [],
           sessionId: session.id,
         }),
       );

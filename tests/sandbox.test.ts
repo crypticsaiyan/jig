@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { request } from "node:http";
 import { promisify } from "node:util";
 import { SANDBOX } from "../src/config";
 import {
@@ -133,6 +134,30 @@ describe("egress proxy", () => {
     expect(valuesAfter(args, "--setenv")).toContain("HTTPS_PROXY");
     expect(args.at(-3)).toContain("socat");
     expect(args.at(-1)).toBe("true");
+  });
+
+  test("refused hosts are reported", async () => {
+    const socket = join(root, "proxy.sock");
+    const blocked: string[] = [];
+    const stop = await startProxy(socket, ["github.com"], (h) =>
+      blocked.push(h),
+    );
+    const ask = (method: string, path: string, host: string) =>
+      new Promise<void>((done) => {
+        const req = request({
+          socketPath: socket,
+          method,
+          path,
+          headers: { host },
+        });
+        req.on("connect", () => done()).on("response", () => done());
+        req.on("error", () => done());
+        req.end();
+      });
+    await ask("CONNECT", "evil.example:443", "evil.example:443");
+    await ask("GET", "http://plain.example/", "plain.example");
+    stop();
+    expect(blocked).toEqual(["evil.example", "plain.example"]);
   });
 
   test("network off adds none of it", () => {

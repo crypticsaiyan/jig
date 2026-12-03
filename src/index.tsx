@@ -61,6 +61,8 @@ if (!sandbox) {
   );
 }
 
+const blockedHosts: string[] = []; // refused by the proxy, reported by headless --json
+
 // sandboxed commands reach allowed domains through the proxy
 async function startNetwork(): Promise<boolean> {
   if (!sandbox) return false;
@@ -75,6 +77,7 @@ async function startNetwork(): Promise<boolean> {
     const stopProxy = await startProxy(
       SANDBOX.proxySocket,
       SANDBOX.allowedDomains,
+      (host) => blockedHosts.push(host),
     );
     process.on("exit", stopProxy);
     return true;
@@ -134,6 +137,7 @@ if (pIndex !== -1) {
       allowEdits,
       skipPermissions,
       json,
+      blockedHosts,
     }),
   );
 }
