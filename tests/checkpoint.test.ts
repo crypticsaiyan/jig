@@ -145,4 +145,33 @@ console.log(JSON.stringify(steps));
     ]);
     expect(read(root, ".jig/sessions/other.json")).toBe("other session");
   });
+  test("undo in one chat never touches another chat's session", async () => {
+    const { root, home } = await project();
+    const result = await inProject(
+      root,
+      home,
+      `
+import { existsSync, writeFileSync } from "node:fs";
+import { snapshot } from "${SRC}/checkpoint/shadow";
+import { undoTurn } from "${SRC}/checkpoint/undo";
+import { createSession, saveSession, sessionPath } from "${SRC}/session/store";
+const root = process.cwd();
+const state = { messages: [], view: [], summary: { type: "assistant", content: "" }, summarizedUpTo: -1, lastPromptTokens: 0 };
+// chat B snapshots before chat A exists
+const b = { ...createSession(""), id: "chat-b" };
+b.checkpoints = [await snapshot(root, sessionPath(b))];
+b.state = state;
+await saveSession(b);
+// chat A starts in another terminal and takes its own snapshots
+const a = { ...createSession(""), id: "chat-a", state };
+await saveSession(a);
+a.checkpoints = [await snapshot(root, sessionPath(a))];
+await saveSession(a);
+// undo in chat B
+await undoTurn(b, root);
+console.log(JSON.stringify({ chatA: existsSync(sessionPath(a)) }));
+`,
+    );
+    expect(result).toEqual({ chatA: true });
+  });
 });

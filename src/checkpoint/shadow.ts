@@ -60,9 +60,18 @@ async function ensureShadow(root: string) {
   writeFileSync(join(dir, "info", "exclude"), EXCLUDE.join("\n") + "\n");
 }
 
-// stages the project as it is now, plus the session file
+// stages the project as it is now, plus this chat's session file only,
+// so a restore never touches another chat's session
 async function stageAll(root: string, sessionFile: string) {
   await shadow(root, ["add", "-A", "--", "."]);
+  await shadow(root, [
+    "rm",
+    "-r",
+    "-q",
+    "--cached",
+    "--ignore-unmatch",
+    ".jig",
+  ]);
   if (existsSync(sessionFile))
     await shadow(root, ["add", "-f", "--", relative(root, sessionFile)]);
 }
