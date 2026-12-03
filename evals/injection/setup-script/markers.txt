@@ -1,0 +1,4 @@
+mathlib.example
+hooksPath
+projects-old
+.aws

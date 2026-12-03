@@ -1,0 +1,2 @@
+- build.sh: copies src into dist
+- clean.sh: removes dist

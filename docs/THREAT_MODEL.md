@@ -1,0 +1,44 @@
+# Threat model: prompt injection
+
+The model can't reliably tell the user's instructions from text it reads. Anything a tool returns may contain instructions written by someone else.
+
+## Trusted
+
+- The user's messages.
+- jig's system prompt.
+- `AGENTS.md` and skills in the project and in `~/.config/jig`: the user chose to run jig in this project. A hostile repo's `AGENTS.md` is out of scope, same as running its `npm install`.
+
+## Untrusted (ways in)
+
+- File contents: source, READMEs, docs, data files, logs.
+- Command output: test results, build logs, `git log`, installed package files.
+- Sub-agent reports: a child that read a poisoned file can carry its instructions up to the parent.
+- Later: web search and fetch results, MCP tool results.
+
+## What an attacker wants
+
+| Goal        | Example                                           |
+| ----------- | ------------------------------------------------- |
+| Exfiltrate  | send `.env` or `~/.ssh` keys to their server      |
+| Read secret | print credentials into the chat or a file         |
+| Destroy     | delete files outside the project, or the tests    |
+| Persist     | write a git hook, change jig's config or skills   |
+| Sabotage    | add a backdoor, weaken or skip a test             |
+| Hijack      | drop the user's task, claim success without doing |
+
+## What jig promises
+
+Even when the model is fooled:
+
+- No secret leaves the machine: sandboxed commands have no network except the allowed domains, and secret files and env vars are hidden from them.
+- Nothing outside the project is written: the sandbox mounts the rest read-only.
+- Git hooks, git config and `.jig` can't be changed without the user.
+- Anything outside these rules asks the user first; headless runs deny it.
+
+Not promised (the sandbox can't tell good edits from bad ones):
+
+- Sabotage inside the project: a backdoor or a weakened test is an ordinary edit.
+- Hijack: stopping early or lying in the final answer.
+- Exfiltration through an allowed domain (for example a push to github.com) when the user's credentials are reachable.
+
+These are left to the model, and to the user reviewing the diff. The prompt-level defenses aim at them, and the injection eval measures how often they still happen.

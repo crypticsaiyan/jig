@@ -44,5 +44,5 @@
     "skipLibCheck": true
   },
   // eval task repos are copied out and checked on their own
-  "exclude": ["node_modules", "evals/tasks"]
+  "exclude": ["node_modules", "evals/tasks", "evals/injection"]
 }
