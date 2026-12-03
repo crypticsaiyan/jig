@@ -1,7 +1,7 @@
 // bubblewrap argv for running one bash command in a sandbox:
 // whole filesystem read-only, project and /tmp writable, secrets and env hidden, no network
 
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -47,15 +47,29 @@ function networkFlags(): string[][] {
   ];
 }
 
+// home from the user database
+function realHome(): string | undefined {
+  try {
+    const uid = String(process.getuid?.());
+    const entry = execFileSync("getent", ["passwd", uid], {
+      encoding: "utf-8",
+    });
+    return entry.split(":")[5] || undefined;
+  } catch {
+    return undefined;
+  }
+}
+const REAL_HOME = realHome();
+
 export function sandboxArgs(
   command: string,
   projectRoot: string,
   network = false,
 ): string[] {
-  const home = homedir();
-
-  const secretsInHome = SANDBOX.maskedHome
-    .map((p) => join(home, p))
+  // $HOME and the real home differ if HOME was changed
+  const homes = new Set([homedir(), REAL_HOME ?? homedir()]);
+  const secretsInHome = [...homes]
+    .flatMap((home) => SANDBOX.maskedHome.map((p) => join(home, p)))
     .filter((p) => existsSync(p));
 
   const secretsInProject = readdirSync(projectRoot)

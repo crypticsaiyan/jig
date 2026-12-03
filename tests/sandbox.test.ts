@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
 import { promisify } from "node:util";
@@ -14,6 +14,7 @@ import {
 import { isAllowedHost, startProxy } from "../src/sandbox/proxy";
 
 const execFileAsync = promisify(execFile);
+const realHomeDir = userInfo().homedir; // tests run with the real HOME
 
 // temp project, so sandboxed writes never touch the repo
 let root: string;
@@ -53,6 +54,20 @@ describe("sandboxArgs", () => {
     expect(masked).toContain(join(root, ".env"));
     expect(masked).not.toContain(join(root, ".env.example"));
   });
+
+  test.skipIf(!existsSync(join(realHomeDir, ".ssh")))(
+    "a changed HOME still hides the real home's secrets",
+    async () => {
+      // HOME is read at startup, so build the args in a fresh process
+      const code = `import { sandboxArgs } from "${join(import.meta.dir, "../src/sandbox/bwrap")}";
+console.log(JSON.stringify(sandboxArgs("true", ${JSON.stringify(root)})));`;
+      const { stdout } = await execFileAsync("bun", ["-e", code], {
+        env: { ...process.env, HOME: mkdtempSync(join(tmpdir(), "jig-home-")) },
+      });
+      const hidden = valuesAfter(JSON.parse(stdout), "--tmpfs");
+      expect(hidden).toContain(join(realHomeDir, ".ssh"));
+    },
+  );
 
   test("protected paths that exist are mounted read-only", () => {
     const readOnly = valuesAfter(sandboxArgs("true", root), "--ro-bind");
