@@ -6,6 +6,7 @@ import type { Statistics } from "../provider/types";
 import type {
   LoopInput,
   LoopOutput,
+  LoopState,
   RunContext,
   StopReason,
   TokenBudget,
@@ -60,6 +61,14 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
   let iterations = 0;
   let tokensUsed = 0;
 
+  const currentState = (): LoopState => ({
+    messages,
+    view: lastMessageView,
+    summary: previousSummary,
+    summarizedUpTo: previousSummarizedUpTo,
+    lastPromptTokens,
+  });
+
   const finish = (stopReason: StopReason): LoopOutput => {
     if (stopReason === "interrupted") {
       messages.push(INTERRUPT_NOTE);
@@ -72,13 +81,7 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
       lastPromptTokens,
       lastMessageView,
       tokensUsed,
-      state: {
-        messages,
-        view: lastMessageView,
-        summary: previousSummary,
-        summarizedUpTo: previousSummarizedUpTo,
-        lastPromptTokens,
-      },
+      state: currentState(),
     };
   };
 
@@ -172,6 +175,7 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
           messages.push(result);
           lastMessageView.push(result);
         }
+        await input.onStep?.(currentState());
       } else {
         return finish("error");
         // TODO: add a callback func to handle interrupts

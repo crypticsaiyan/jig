@@ -55,6 +55,8 @@ export interface LoopInput {
   ctx: RunContext;
   state?: LoopState | undefined;
   tools: Registry;
+  // after each step whose tool results are in: the history is valid to save here
+  onStep?: (state: LoopState) => Promise<void>;
 }
 
 export type StopReason =

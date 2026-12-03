@@ -46,6 +46,20 @@ export async function runTurn(
     cachedTokens: 0,
     cacheWriteTokens: 0,
   };
+  session.updatedAt = Date.now().toString();
+  if (session.title === "") session.title = text.slice(0, UI.titleMaxChars);
+
+  // saved after every step, so a crash mid-turn loses at most one step
+  let saveError: string | undefined;
+  const save = async () => {
+    try {
+      await saveSession(session);
+      saveError = undefined;
+    } catch (error) {
+      saveError = String(error);
+    }
+  };
+
   const result = await runLoop({
     userMessage: { type: "user", content: text },
     state: session.state,
@@ -53,6 +67,10 @@ export async function runTurn(
     systemPrompt: deps.systemPrompt,
     config: deps.config,
     tools: deps.tools,
+    onStep: async (state) => {
+      session.state = state;
+      await save();
+    },
     ctx: {
       ...io,
       permissions: deps.permissions,
@@ -64,12 +82,10 @@ export async function runTurn(
 
   session.state = result.state;
   session.updatedAt = Date.now().toString();
-  if (session.title === "") session.title = text.slice(0, UI.titleMaxChars);
-
-  try {
-    await saveSession(session);
-    return { result, budget };
-  } catch (error) {
-    return { result, budget, saveError: String(error) };
-  }
+  await save();
+  return {
+    result,
+    budget,
+    ...(saveError ? { saveError } : {}),
+  };
 }

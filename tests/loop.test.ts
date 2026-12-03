@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { runLoop } from "../src/loop/loop";
-import type { LoopInput } from "../src/loop/types";
+import type { LoopInput, LoopState } from "../src/loop/types";
 import type {
   AgentMessage,
   CompleteStreamFunc,
@@ -201,5 +201,42 @@ describe("prune gate", () => {
 
   test("a prune that frees too little is skipped, keeping the cached prompt", async () => {
     expect(await run(1000)).not.toContain("[Tool output pruned");
+  });
+});
+
+describe("step saves", () => {
+  test("each step's state is complete and resumes after a crash", async () => {
+    const saved: LoopState[] = [];
+    const crash = new Error("crash");
+    // dies after the first step, like jig being killed mid-turn
+    const first = runLoop(
+      input({
+        complete: scripted([
+          callTool("echo", { text: "a" }),
+          callTool("echo", { text: "b" }),
+          reply("done"),
+        ]),
+        onStep: async (state) => {
+          saved.push(structuredClone(state));
+          throw crash;
+        },
+      }),
+    );
+    await expect(first).rejects.toBe(crash);
+
+    const state = saved[0]!;
+    // every tool call has its result, so the history is valid to send
+    expect(state.messages.at(-1)?.type).toBe("tool");
+    expect(state.view.at(-1)?.type).toBe("tool");
+
+    const resumed = await runLoop(
+      input({
+        userMessage: { type: "user", content: "continue" },
+        state,
+        complete: scripted([reply("done")]),
+      }),
+    );
+    expect(resumed.stopReason).toBe("stop");
+    expect(resumed.messages.length).toBe(state.messages.length + 2);
   });
 });
