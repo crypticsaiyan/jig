@@ -6,8 +6,21 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { git } from "../util/git";
 
-// never snapshotted; the current session file is added by name
-const EXCLUDE = ["node_modules/", ".jig/"];
+// never snapshotted: dependencies, jig's folder (the session file is added by name),
+// and secrets, so they aren't copied into the cache (the agent can't edit them anyway)
+const EXCLUDE = [
+  "node_modules/",
+  ".jig/",
+  ".env",
+  ".env.*",
+  "!.env.example",
+  "!.env.sample",
+  "!.env.template",
+  "*.pem",
+  "*.key",
+  "id_rsa*",
+  "id_ed25519*",
+];
 
 // outside the project: the user's repo never sees it, and the sandbox can't write it
 function shadowDir(root: string): string {

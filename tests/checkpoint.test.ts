@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -19,6 +20,7 @@ async function project(): Promise<{ root: string; home: string }> {
   const root = mkdtempSync(join(tmpdir(), "jig-cp-"));
   const home = mkdtempSync(join(tmpdir(), "jig-cp-home-"));
   writeFileSync(join(root, "a.txt"), "original a\n");
+  writeFileSync(join(root, ".env"), "SECRET=1\n");
   writeFileSync(join(root, "b.txt"), "original b\n");
   mkdirSync(join(root, "node_modules"));
   writeFileSync(join(root, "node_modules/dep.js"), "dep\n");
@@ -78,6 +80,18 @@ console.log(JSON.stringify(await restore(process.cwd(), id, session)));
     expect(read(root, "b.txt")).toBe("original b\n");
     expect(existsSync(join(root, "c.txt"))).toBe(false);
     expect(read(root, "node_modules/dep.js")).toBe("changed dep\n"); // never snapshotted
+    // secrets never reach the shadow repo
+    const shadows = join(home, ".cache/jig/checkpoints");
+    const [shadow] = readdirSync(shadows);
+    const { stdout: stored } = await execFileAsync("git", [
+      `--git-dir=${join(shadows, shadow!)}`,
+      "ls-tree",
+      "-r",
+      "--name-only",
+      "HEAD",
+    ]);
+    expect(stored.split("\n")).toContain("a.txt");
+    expect(stored.split("\n")).not.toContain(".env");
     // the user's own repo saw nothing
     expect(await userGit("status", "--porcelain")).toBe(statusBefore);
     expect((await userGit("rev-list", "--count", "HEAD")).trim()).toBe("1");
