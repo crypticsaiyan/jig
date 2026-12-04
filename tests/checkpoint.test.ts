@@ -71,7 +71,7 @@ writeFileSync("a.txt", "changed a\\n");
 rmSync("b.txt");
 writeFileSync("c.txt", "new c\\n");
 writeFileSync("node_modules/dep.js", "changed dep\\n");
-console.log(JSON.stringify(await restore(process.cwd(), id, session)));
+console.log(JSON.stringify((await restore(process.cwd(), id, session)).files));
 `,
     );
 
@@ -100,14 +100,12 @@ console.log(JSON.stringify(await restore(process.cwd(), id, session)));
 
   test("undo and redo move files and conversation together", async () => {
     const { root, home } = await project();
-    mkdirSync(join(root, ".jig/sessions"), { recursive: true });
-    writeFileSync(join(root, ".jig/sessions/other.json"), "other session");
 
     const steps = await inProject(
       root,
       home,
       `
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { snapshot } from "${SRC}/checkpoint/shadow";
 import { redoTurn, undoTurn } from "${SRC}/checkpoint/undo";
 import { createSession, saveSession, sessionPath } from "${SRC}/session/store";
@@ -125,11 +123,14 @@ for (const n of [1, 2]) {
   await saveSession(s);
 }
 const look = (r) => r && ({ a: readFileSync("a.txt", "utf-8"), messages: r.session.state?.messages.length ?? 0, files: r.files });
+// a shell or editor sitting in the folder must keep seeing it: same folder, file always there
+const folder = statSync(".jig/sessions").ino;
 const steps = [];
 for (const step of ["undo", "undo", "undo", "redo", "redo", "redo"]) {
   const r = step === "undo" ? await undoTurn(s, root) : await redoTurn(s, root);
   steps.push(r ? look(r) : null);
   if (r) s = r.session;
+  if (statSync(".jig/sessions").ino !== folder || !existsSync(sessionPath(s))) steps.push("session folder replaced");
 }
 console.log(JSON.stringify(steps));
 `,
@@ -143,7 +144,6 @@ console.log(JSON.stringify(steps));
       { a: "turn 2\n", messages: 2, files: ["a.txt"] },
       null, // nothing left to redo
     ]);
-    expect(read(root, ".jig/sessions/other.json")).toBe("other session");
   });
   test("undo in one chat never touches another chat's session", async () => {
     const { root, home } = await project();

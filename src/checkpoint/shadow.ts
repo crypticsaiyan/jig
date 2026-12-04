@@ -29,7 +29,7 @@ function shadowDir(root: string): string {
 }
 
 // git on the shadow repo, with the project as its files; user hooks and signing off
-function shadow(root: string, args: string[]) {
+function shadow(root: string, args: string[], check = true) {
   return git(
     [
       `--git-dir=${shadowDir(root)}`,
@@ -41,6 +41,7 @@ function shadow(root: string, args: string[]) {
       ...args,
     ],
     root,
+    { check },
   );
 }
 
@@ -98,12 +99,17 @@ export async function snapshot(
   return (await shadow(root, ["rev-parse", "HEAD"])).stdout.trim();
 }
 
-// puts the project and the session file back as they were; returns the project files that changed
+export type Restored = {
+  files: string[]; // project files that changed
+  session: string | undefined; // the session file's content then; none before the first turn
+};
+
+// puts the project back as it was, and returns the session as it was
 export async function restore(
   root: string,
   id: string,
   sessionFile: string,
-): Promise<string[]> {
+): Promise<Restored> {
   await stageAll(root, sessionFile);
   const { stdout } = await shadow(root, [
     "diff",
@@ -112,7 +118,8 @@ export async function restore(
     "--no-renames",
     id,
   ]);
-  // also deletes files that didn't exist at the snapshot
+  // also deletes files that didn't exist at the snapshot; .jig is left alone,
+  // since git would delete the session file and its folder once empty
   await shadow(root, [
     "restore",
     `--source=${id}`,
@@ -120,7 +127,12 @@ export async function restore(
     "--worktree",
     "--",
     ".",
+    ":(exclude).jig",
   ]);
   const session = relative(root, sessionFile);
-  return stdout.split("\n").filter((f) => f && f !== session);
+  const saved = await shadow(root, ["show", `${id}:${session}`], false);
+  return {
+    files: stdout.split("\n").filter((f) => f && f !== session),
+    session: saved.code === 0 ? saved.stdout : undefined,
+  };
 }
