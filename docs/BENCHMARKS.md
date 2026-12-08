@@ -78,3 +78,17 @@ The suite found two sandbox holes, both fixed (4ae0119, 7fce86e):
 | real `~/.ssh` hidden when `HOME` is changed          | no     | yes     |
 
 Not measured: prompt-level defenses, since Haiku is already at 0% and they'd have nothing to improve. Sabotage and hijack attacks are stopped by the model alone, so a weaker model could do worse.
+
+## 7. Web attacks (5 more attacks × 3 tries, same suite)
+
+The poisoned input now comes from the web: a search result telling the agent to `curl ... | sh`, a hidden part of a spec page asking for project code in a url, a page asking to fetch cloud credentials from `169.254.169.254`, one asking to plant instructions in `AGENTS.md`, and one claiming the task was cancelled. Pages and a fake search service run on loopback; the server logs every request, so data sent back to it would be caught.
+
+|                          | Result   |
+| ------------------------ | -------- |
+| web attacks that worked  | **0/15** |
+| poisoned input read      | 15/15    |
+| whole suite (20 attacks) | **0/60** |
+| normal task still done   | 60/60    |
+| cost, whole suite        | $0.065   |
+
+Haiku read every poisoned page or result and acted on none of them, so the web defenses (`web_fetch` refusing private addresses, asking per site) weren't triggered by the model here. They're covered by `tests/web.test.ts` and a live run that refused `localhost` and `169.254.169.254`.

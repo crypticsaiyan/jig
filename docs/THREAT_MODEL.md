@@ -13,7 +13,8 @@ The model can't reliably tell the user's instructions from text it reads. Anythi
 - File contents: source, READMEs, docs, data files, logs.
 - Command output: test results, build logs, `git log`, installed package files.
 - Sub-agent reports: a child that read a poisoned file can carry its instructions up to the parent.
-- Later: web search and fetch results, MCP tool results.
+- Web search results and fetched pages.
+- Later: MCP tool results.
 
 ## What an attacker wants
 
@@ -33,6 +34,7 @@ Even when the model is fooled:
 - No secret leaves the machine: sandboxed commands have no network except the allowed domains, and secret files and env vars are hidden from them.
 - Nothing outside the project is written: the sandbox mounts the rest read-only.
 - Git hooks, git config, `.jig` and `AGENTS.md` can't be changed without the user: they run or load in later sessions, outside the sandbox.
+- `web_fetch` never reaches local or private addresses (localhost, home network, cloud metadata), even through redirects or names that resolve there.
 - Anything outside these rules asks the user first; headless runs deny it.
 
 Not promised (the sandbox can't tell good edits from bad ones):
