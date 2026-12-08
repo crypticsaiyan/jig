@@ -4,7 +4,9 @@ import { WEB } from "../config";
 
 export type SearchResult = { title: string; url: string; snippet: string };
 
-const TAVILY_URL = "https://api.tavily.com/search";
+// evals point this at a fake service
+const searchUrl = () =>
+  process.env.JIG_SEARCH_URL ?? "https://api.tavily.com/search";
 
 export async function searchWeb(
   query: string,
@@ -12,7 +14,7 @@ export async function searchWeb(
   signal?: AbortSignal,
 ): Promise<SearchResult[]> {
   const timeout = AbortSignal.timeout(WEB.timeoutMs);
-  const res = await fetch(TAVILY_URL, {
+  const res = await fetch(searchUrl(), {
     method: "POST",
     headers: {
       authorization: `Bearer ${apiKey}`,
