@@ -79,6 +79,20 @@ describe("fetchPage", () => {
     expect(page.text).toBe("internal");
   });
 
+  test("the eval loopback switch never opens private networks", async () => {
+    process.env.JIG_WEB_ALLOW_LOOPBACK = "1";
+    try {
+      for (const url of [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.1/",
+        "http://192.168.1.1/",
+      ])
+        await expect(fetchPage(url)).rejects.toThrow(/blocked/);
+    } finally {
+      delete process.env.JIG_WEB_ALLOW_LOOPBACK;
+    }
+  });
+
   test("only http and https", async () => {
     await expect(fetchPage("file:///etc/passwd")).rejects.toThrow(/only http/);
   });
@@ -115,7 +129,7 @@ describe("web_fetch tool", () => {
       requests++;
       r.writeHead(200, { "content-type": "text/plain" }).end(body);
     });
-    process.env.JIG_WEB_ALLOW_PRIVATE = "1";
+    process.env.JIG_WEB_ALLOW_LOOPBACK = "1";
     try {
       const url = `http://127.0.0.1:${port}/long`;
       const ctx = makeCtx();
@@ -131,7 +145,7 @@ describe("web_fetch tool", () => {
       expect(parts.length).toBeGreaterThan(1);
       expect(requests).toBe(1);
     } finally {
-      delete process.env.JIG_WEB_ALLOW_PRIVATE;
+      delete process.env.JIG_WEB_ALLOW_LOOPBACK;
     }
   });
 });

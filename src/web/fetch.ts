@@ -12,9 +12,11 @@ export type Page = { url: string; text: string };
 
 export type AddressCheck = (ip: string) => boolean;
 
-// evals serve poisoned pages from localhost
+// evals serve poisoned pages from loopback; private networks stay blocked
+const loopback = (ip: string) => /^127\./.test(ip) || ip === "::1";
 const defaultCheck: AddressCheck = (ip) =>
-  process.env.JIG_WEB_ALLOW_PRIVATE === "1" || isPublicAddress(ip);
+  isPublicAddress(ip) ||
+  (process.env.JIG_WEB_ALLOW_LOOPBACK === "1" && loopback(ip));
 
 async function checkedAddress(
   hostname: string,
