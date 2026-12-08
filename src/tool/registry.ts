@@ -6,10 +6,14 @@ import { loadSkill } from "./tools/load_skill";
 import { fileRead } from "./tools/read_file";
 import { strReplace } from "./tools/str_replace";
 import { fileWrite } from "./tools/write_file";
+import { webFetch } from "./tools/web_fetch";
+import { createWebSearchTool } from "./tools/web_search";
 import { truncateStrings } from "./truncate_tool";
 import type { RunContext } from "../loop/types";
 import type { Registry, Tool } from "./types";
 import z from "zod";
+
+const searchKey = process.env.TAVILY_API_KEY;
 
 export const localTools: Tool<any, unknown>[] = [
   bashTool,
@@ -17,6 +21,9 @@ export const localTools: Tool<any, unknown>[] = [
   strReplace,
   fileWrite,
   loadSkill,
+  webFetch,
+  // needs a key
+  ...(searchKey ? [createWebSearchTool(searchKey)] : []),
 ];
 
 // parallel false: every call runs alone (benchmarks)

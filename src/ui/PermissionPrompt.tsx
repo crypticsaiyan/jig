@@ -15,6 +15,7 @@ const LABELS: Record<PermKey["kind"], string> = {
   write: "write: ",
   read: "read: ",
   edit: "edit: ",
+  web: "fetch from: ",
 };
 
 // always-ask actions are never saved to the allowlist, so only offer once or deny
@@ -22,6 +23,13 @@ export function optionsFor(key: PermKey, decision: AskDecision): Option[] {
   if (decision === "always-ask") {
     return [
       { label: "allow once", value: "allow-once" },
+      { label: "deny", value: "deny" },
+    ];
+  }
+  if (key.kind === "web") {
+    return [
+      { label: "allow once", value: "allow-once" },
+      { label: "always allow this site", value: "allow-always-exact" },
       { label: "deny", value: "deny" },
     ];
   }

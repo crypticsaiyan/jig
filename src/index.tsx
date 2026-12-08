@@ -36,6 +36,7 @@ const argv = process.argv;
 
 const allowAll = argv.includes("--allow-all");
 const allowEdits = argv.includes("--allow-edits"); // evals: edits yes, unsandboxed commands no
+const allowWeb = argv.includes("--allow-web"); // headless: approve web_fetch
 // approves everything, always-ask included: only for throwaway containers (Terminal-Bench)
 const skipPermissions = argv.includes("--dangerously-skip-permissions");
 const json = argv.includes("--json"); // one JSON object on stdout, for scripts
@@ -136,6 +137,7 @@ if (pIndex !== -1) {
       deps: { complete, systemPrompt, config, tools, permissions },
       allowAll,
       allowEdits,
+      allowWeb,
       skipPermissions,
       json,
       blockedHosts,

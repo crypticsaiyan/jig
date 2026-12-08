@@ -23,6 +23,16 @@ export const TOOLS = {
   bashTimeoutMs: 120_000, // commands still running after this are killed
 };
 
+// web tools
+export const WEB = {
+  searchResults: 5,
+  snippetChars: 400, // per result
+  timeoutMs: 15_000, // per request
+  maxRedirects: 5,
+  fetchMaxBytes: 2 * 1024 * 1024, // rest dropped
+  cachedPages: 20, // for paging
+};
+
 // model calls
 export const PROVIDER = {
   streamIdleTimeoutMs: 90_000, // no chunk for this long: the stream is stalled, abort it

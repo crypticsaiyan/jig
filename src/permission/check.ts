@@ -2,7 +2,7 @@
 
 import { resolve } from "node:path";
 import type { Tool } from "../tool/types";
-import { ruleFor } from "./allowlist";
+import { matchesAny, ruleFor } from "./allowlist";
 import { checkCommand, checkSandboxed } from "./command";
 import { checkEdit, checkPath } from "./path";
 import type {
@@ -21,7 +21,8 @@ function permissionKey(
   projectRoot: string,
 ): PermKey | undefined {
   const key = tool.getPermissionKey(args);
-  if (key === undefined || key.kind.startsWith("bash")) return key;
+  if (key === undefined || key.kind.startsWith("bash") || key.kind === "web")
+    return key;
   return { ...key, value: resolve(projectRoot, key.value) };
 }
 
@@ -42,6 +43,9 @@ export function decide(key: PermKey, permissions: PermSession): PermDecision {
       return checkPath(key.value, projectRoot, "write");
     case "edit":
       return checkEdit(key.value, projectRoot, allowList);
+    case "web":
+      // once per site, unless always allowed
+      return matchesAny(allowList, key.value) ? "allowed" : "ask";
   }
 }
 

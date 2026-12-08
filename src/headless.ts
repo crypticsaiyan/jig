@@ -9,6 +9,7 @@ export type HeadlessOptions = {
   deps: TurnDeps;
   allowAll: boolean; // auto-approve "ask" prompts
   allowEdits: boolean; // auto-approve file edits only; unsandboxed commands stay denied
+  allowWeb?: boolean; // approve web_fetch
   skipPermissions: boolean; // approve everything; the caller's container is the sandbox
   json: boolean; // one JSON object on stdout instead of streamed text
   blockedHosts?: string[]; // filled by the proxy while the turn runs
@@ -63,7 +64,9 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
           const answer =
             skipPermissions ||
             (decision === "ask" &&
-              (allowAll || (allowEdits && key.kind === "edit")))
+              (allowAll ||
+                (allowEdits && key.kind === "edit") ||
+                (opts.allowWeb && key.kind === "web")))
               ? "allow-once"
               : "deny";
           permissionLog.push({ ...key, decision, answer });
