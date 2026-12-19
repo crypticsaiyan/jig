@@ -3,7 +3,7 @@ import { App } from "./ui/App";
 import { generateSystemPrompt } from "./context/system_prompt";
 import { createSession, loadLatestSession } from "./session/store";
 import { getContextWindow } from "./provider/model";
-import { CONFIG, PROVIDER, SANDBOX } from "./config";
+import { CONFIG, PATHS, PROVIDER, SANDBOX } from "./config";
 import { localTools, createRegistry } from "./tool";
 import { createSubagentTool } from "./agent/subagent";
 import { isGitRepo } from "./agent/worktree";
@@ -13,6 +13,8 @@ import { runHeadless } from "./headless";
 import type { PermSession } from "./permission/types";
 import { sandboxAvailable, socatAvailable } from "./sandbox/bwrap";
 import { startProxy } from "./sandbox/proxy";
+import { isTrusted, loadServers, trust, trustedFile } from "./mcp/config";
+import { killAll, startServer, type Started } from "./mcp/start";
 
 // value after a flag: "--model x" -> "x"
 const flagValue = (name: string): string | undefined => {
@@ -37,6 +39,7 @@ const argv = process.argv;
 const allowAll = argv.includes("--allow-all");
 const allowEdits = argv.includes("--allow-edits"); // evals: edits yes, unsandboxed commands no
 const allowWeb = argv.includes("--allow-web"); // headless: approve web_fetch
+const allowMcp = argv.includes("--allow-mcp"); // headless: approve mcp tools
 // approves everything, always-ask included: only for throwaway containers (Terminal-Bench)
 const skipPermissions = argv.includes("--dangerously-skip-permissions");
 const json = argv.includes("--json"); // one JSON object on stdout, for scripts
@@ -98,7 +101,36 @@ const permissions: PermSession = {
   network,
 };
 
-const childTools = createRegistry(localTools, { parallel });
+// mcp servers: project ones only after --trust-mcp approved their exact config
+async function startMcp(): Promise<Started[]> {
+  const { servers, notes } = loadServers(PATHS.globalMcp, PATHS.projectMcp);
+  const trustFile = trustedFile(PATHS.globalConfigDir);
+  if (argv.includes("--trust-mcp")) trust(trustFile, process.cwd(), servers);
+  const canSandbox = { sandbox, socat: await socatAvailable() };
+  const started = await Promise.all(
+    servers.map(async (server) => {
+      if (!isTrusted(trustFile, process.cwd(), server)) {
+        notes.push(
+          `mcp server "${server.name}" from .jig/mcp.json skipped: not trusted yet; rerun with --trust-mcp to allow it`,
+        );
+        return undefined;
+      }
+      try {
+        return await startServer(server, process.cwd(), canSandbox);
+      } catch (error) {
+        notes.push(`mcp server "${server.name}" failed: ${error}`);
+        return undefined;
+      }
+    }),
+  );
+  for (const note of notes) console.error(note);
+  return started.filter((s) => s !== undefined);
+}
+const mcp = await startMcp();
+process.on("exit", () => killAll(mcp));
+const mcpTools = mcp.flatMap((s) => s.tools);
+
+const childTools = createRegistry([...localTools, ...mcpTools], { parallel });
 
 // every model call (turns, sub-agents, compaction) retries stalls and network errors
 const complete = withRetry(
@@ -114,6 +146,7 @@ const complete = withRetry(
 const tools = createRegistry(
   [
     ...localTools,
+    ...mcpTools,
     createSubagentTool({
       complete,
       config,
@@ -138,6 +171,7 @@ if (pIndex !== -1) {
       allowAll,
       allowEdits,
       allowWeb,
+      allowMcp,
       skipPermissions,
       json,
       blockedHosts,

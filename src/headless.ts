@@ -10,6 +10,7 @@ export type HeadlessOptions = {
   allowAll: boolean; // auto-approve "ask" prompts
   allowEdits: boolean; // auto-approve file edits only; unsandboxed commands stay denied
   allowWeb?: boolean; // approve web_fetch
+  allowMcp?: boolean; // approve mcp tools
   skipPermissions: boolean; // approve everything; the caller's container is the sandbox
   json: boolean; // one JSON object on stdout instead of streamed text
   blockedHosts?: string[]; // filled by the proxy while the turn runs
@@ -66,7 +67,8 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
             (decision === "ask" &&
               (allowAll ||
                 (allowEdits && key.kind === "edit") ||
-                (opts.allowWeb && key.kind === "web")))
+                (opts.allowWeb && key.kind === "web") ||
+                (opts.allowMcp && key.kind === "mcp")))
               ? "allow-once"
               : "deny";
           permissionLog.push({ ...key, decision, answer });

@@ -16,6 +16,7 @@ const LABELS: Record<PermKey["kind"], string> = {
   read: "read: ",
   edit: "edit: ",
   web: "fetch from: ",
+  mcp: "use mcp tool: ",
 };
 
 // always-ask actions are never saved to the allowlist, so only offer once or deny
@@ -26,10 +27,16 @@ export function optionsFor(key: PermKey, decision: AskDecision): Option[] {
       { label: "deny", value: "deny" },
     ];
   }
-  if (key.kind === "web") {
+  if (key.kind === "web" || key.kind === "mcp") {
     return [
       { label: "allow once", value: "allow-once" },
-      { label: "always allow this site", value: "allow-always-exact" },
+      {
+        label:
+          key.kind === "web"
+            ? "always allow this site"
+            : "always allow this tool",
+        value: "allow-always-exact",
+      },
       { label: "deny", value: "deny" },
     ];
   }

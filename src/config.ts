@@ -33,6 +33,14 @@ export const WEB = {
   cachedPages: 20, // for paging
 };
 
+// mcp servers
+export const MCP = {
+  discoverTimeoutMs: 3_000, // old servers may ignore the probe
+  startTimeoutMs: 60_000, // npx may download the server first
+  callTimeoutMs: 120_000,
+  closeTimeoutMs: 2_000, // per shutdown step
+};
+
 // model calls
 export const PROVIDER = {
   streamIdleTimeoutMs: 90_000, // no chunk for this long: the stream is stalled, abort it
@@ -47,6 +55,8 @@ const GLOBAL_DIR = join(homedir(), ".config", "jig");
 export const PATHS = {
   skillsDir: `${JIG_DIR}/skills`,
   sessionsDir: `${JIG_DIR}/sessions`,
+  projectMcp: `${JIG_DIR}/mcp.json`,
+  globalMcp: join(GLOBAL_DIR, "mcp.json"),
   globalConfigDir: GLOBAL_DIR,
   projectAgentsMd: join(process.cwd(), "AGENTS.md"),
   globalAgentsMd: join(GLOBAL_DIR, "AGENTS.md"),

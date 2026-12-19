@@ -1,7 +1,7 @@
 export type PermKey = {
   // bash: sandboxed when possible; bash-unsandboxed: the model asked to skip the sandbox
-  kind: "bash" | "bash-unsandboxed" | "read" | "write" | "edit" | "web";
-  value: string; // the command, file path or hostname
+  kind: "bash" | "bash-unsandboxed" | "read" | "write" | "edit" | "web" | "mcp";
+  value: string; // the command, file path, hostname or server/tool
 };
 
 export type PermDecision = "allowed" | "ask" | "always-ask";

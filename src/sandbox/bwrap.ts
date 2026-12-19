@@ -27,7 +27,7 @@ timeout 1 bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/$JIG_PROXY_PORT); do sleep 
 exec bash -c "$1"
 `;
 
-function networkFlags(): string[][] {
+function networkFlags(proxySocket: string): string[][] {
   const proxyUrl = `http://127.0.0.1:${SANDBOX.proxyPort}`;
   const env = {
     HTTPS_PROXY: proxyUrl,
@@ -42,7 +42,7 @@ function networkFlags(): string[][] {
     JIG_PROXY_SOCKET: PROXY_SOCKET_INSIDE,
   };
   return [
-    ["--bind", SANDBOX.proxySocket, PROXY_SOCKET_INSIDE],
+    ["--bind", proxySocket, PROXY_SOCKET_INSIDE],
     ...Object.entries(env).map(([name, value]) => ["--setenv", name, value]),
   ];
 }
@@ -98,10 +98,17 @@ function makeProtectedDirs(projectRoot: string) {
     if (!existsSync(dir) && existsSync(dirname(dir))) mkdirSync(dir);
 }
 
+export type SandboxOptions = {
+  proxySocket?: string; // a proxy with its own allowed domains (MCP servers)
+  env?: Record<string, string>; // added after the env is cleared
+  cacheDir?: string; // kept between runs, mounted at /tmp/cache
+};
+
 export function sandboxArgs(
   command: string,
   projectRoot: string,
   network = false,
+  options: SandboxOptions = {},
 ): string[] {
   // $HOME and the real home differ if HOME was changed
   const homes = new Set([homedir(), REAL_HOME ?? homedir()]);
@@ -135,7 +142,15 @@ export function sandboxArgs(
     ["--new-session"], // blocks typing into the parent terminal
     ["--clearenv"], // drop jig's env
     ...keptEnv,
-    ...(network ? networkFlags() : []), // after --tmpfs /tmp and --clearenv, or they would wipe it
+    ...(network
+      ? networkFlags(options.proxySocket ?? SANDBOX.proxySocket)
+      : []), // after --tmpfs /tmp and --clearenv, or they would wipe it
+    ...Object.entries(options.env ?? {}).map(([name, value]) => [
+      "--setenv",
+      name,
+      value,
+    ]),
+    ...(options.cacheDir ? [["--bind", options.cacheDir, "/tmp/cache"]] : []),
     ["--chdir", projectRoot],
   ];
   // "bridge" fills $0, so the command lands in $1

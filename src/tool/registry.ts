@@ -35,7 +35,7 @@ export function createRegistry(
     return tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
-      parameters: z.toJSONSchema(tool.parameters),
+      parameters: tool.inputSchema ?? z.toJSONSchema(tool.parameters),
     }));
   }
 

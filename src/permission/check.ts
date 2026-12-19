@@ -21,7 +21,12 @@ function permissionKey(
   projectRoot: string,
 ): PermKey | undefined {
   const key = tool.getPermissionKey(args);
-  if (key === undefined || key.kind.startsWith("bash") || key.kind === "web")
+  if (
+    key === undefined ||
+    key.kind.startsWith("bash") ||
+    key.kind === "web" ||
+    key.kind === "mcp"
+  )
     return key;
   return { ...key, value: resolve(projectRoot, key.value) };
 }
@@ -44,7 +49,8 @@ export function decide(key: PermKey, permissions: PermSession): PermDecision {
     case "edit":
       return checkEdit(key.value, projectRoot, allowList);
     case "web":
-      // once per site, unless always allowed
+    case "mcp":
+      // once per site or tool, unless always allowed
       return matchesAny(allowList, key.value) ? "allowed" : "ask";
   }
 }

@@ -10,6 +10,7 @@ export type Tool<
   name: string;
   description: string;
   parameters: z.ZodObject<TParams>;
+  inputSchema?: Record<string, unknown>; // sent instead of parameters' schema (MCP tools)
   readOnly?: boolean;
   isolated?: boolean; // works in its own worktree
   getPermissionKey: (
