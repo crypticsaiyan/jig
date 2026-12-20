@@ -133,6 +133,15 @@ export function toSdkTool(tool: ToolSpec): ChatFunctionTool {
   };
 }
 
+export class ProviderStreamError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+  ) {
+    super(`Stream error: ${message}`);
+  }
+}
+
 export async function normalizeStream(
   stream: AsyncIterable<ChatStreamChunk>,
   callbacks: StreamCallbacks = {},
@@ -143,7 +152,8 @@ export async function normalizeStream(
   const calls: { id: string; name: string; args: string }[] = [];
 
   for await (const chunk of stream) {
-    if (chunk.error) throw new Error(`Stream error: ${chunk.error.message}`);
+    if (chunk.error)
+      throw new ProviderStreamError(chunk.error.code, chunk.error.message);
     if (chunk.usage) usage = chunk.usage;
 
     const choice = chunk.choices[0];

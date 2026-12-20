@@ -24,12 +24,24 @@ const flagValue = (name: string): string | undefined => {
 
 // benchmarks pick the model and limits per run
 const loopModel = flagValue("--model") ?? CONFIG.loopModel;
+const fallbackModel = flagValue("--fallback-model");
+if (
+  process.argv.includes("--fallback-model") &&
+  (!fallbackModel || fallbackModel.startsWith("-"))
+) {
+  console.error("--fallback-model needs a model id");
+  process.exit(1);
+}
 const config = {
   ...CONFIG,
   loopModel,
   maxIterations: Number(flagValue("--max-iterations") ?? CONFIG.maxIterations),
   maxTokens: Number(flagValue("--max-tokens") ?? CONFIG.maxTokens),
-  contextWindow: await getContextWindow(loopModel, CONFIG.contextWindow),
+  contextWindow: await getContextWindow(
+    loopModel,
+    CONFIG.contextWindow,
+    fallbackModel,
+  ),
 };
 
 const systemPrompt = await generateSystemPrompt(process.argv.includes("-p"));
@@ -141,6 +153,16 @@ const complete = withRetry(
     ? undefined
     : (attempt, error) =>
         console.error(`  retrying model call (${attempt}): ${error}`),
+  fallbackModel
+    ? {
+        primary: loopModel,
+        model: fallbackModel,
+        ...(pIndex !== -1 && {
+          onSwitch: (model: string) =>
+            console.error(`  switching to backup model: ${model}`),
+        }),
+      }
+    : undefined,
 );
 
 const tools = createRegistry(

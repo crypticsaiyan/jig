@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { TOOLS } from "../src/config";
 import { StreamStalledError, withIdleTimeout } from "../src/provider/stall";
 import { UnexpectedClientError } from "@openrouter/sdk/models/errors";
+import { ProviderStreamError } from "../src/provider/normalize";
 import { withRetry } from "../src/provider/retry";
 import type { CompleteStreamFunc } from "../src/provider/types";
 import { bashTool } from "../src/tool/tools/bash";
@@ -72,26 +73,112 @@ describe("withRetry", () => {
   test("gives up after the retry limit", async () => {
     const stall = new StreamStalledError(1000);
     const fake = failing([stall, stall, stall]);
-    expect(call(withRetry(fake.fn, 1))).rejects.toThrow("stalled");
+    await expect(call(withRetry(fake.fn, 1))).rejects.toThrow("stalled");
   });
 
   test("never retries after ctrl-c", async () => {
     const fake = failing([new StreamStalledError(1000)]);
     const controller = new AbortController();
     controller.abort();
-    expect(call(withRetry(fake.fn, 2), controller.signal)).rejects.toThrow();
+    await expect(
+      call(withRetry(fake.fn, 2), controller.signal),
+    ).rejects.toThrow();
     expect(fake.calls()).toBe(1);
   });
 
   test("never retries once text was shown", async () => {
     const fake = failing([new StreamStalledError(1000)], true);
-    expect(call(withRetry(fake.fn, 2))).rejects.toThrow("stalled");
+    await expect(call(withRetry(fake.fn, 2))).rejects.toThrow("stalled");
     expect(fake.calls()).toBe(1);
   });
 
   test("doesn't retry errors that would fail again", async () => {
     const fake = failing([new Error("bad request")]);
-    expect(call(withRetry(fake.fn, 2))).rejects.toThrow("bad request");
+    await expect(call(withRetry(fake.fn, 2))).rejects.toThrow("bad request");
+    expect(fake.calls()).toBe(1);
+  });
+});
+
+describe("backup model", () => {
+  const fallback = { primary: "test-model", model: "backup" };
+
+  test("switches once after the primary retries are exhausted", async () => {
+    const models: string[] = [];
+    const switched: string[] = [];
+    const complete: CompleteStreamFunc = async (_m, _t, _s, model) => {
+      models.push(model);
+      if (model === fallback.primary)
+        throw new ProviderStreamError(503, "unavailable");
+      return reply("backup reply");
+    };
+    const result = await call(
+      withRetry(complete, 1, undefined, {
+        ...fallback,
+        onSwitch: (model) => switched.push(model),
+      }),
+    );
+    expect(result.message.content).toBe("backup reply");
+    expect(models).toEqual(["test-model", "test-model", "backup"]);
+    expect(switched).toEqual(["backup"]);
+  });
+
+  test("does not try the backup again if it also fails", async () => {
+    const models: string[] = [];
+    const complete: CompleteStreamFunc = async (_m, _t, _s, model) => {
+      models.push(model);
+      throw new ProviderStreamError(503, model);
+    };
+    await expect(
+      call(withRetry(complete, 0, undefined, fallback)),
+    ).rejects.toThrow("backup");
+    expect(models).toEqual(["test-model", "backup"]);
+  });
+
+  test.each([
+    "text",
+    "reasoning",
+    "cancelled",
+    "bad-request",
+    "other-model",
+    "same-model",
+  ])("does not switch on %s", async (scenario) => {
+    const models: string[] = [];
+    const controller = new AbortController();
+    const complete: CompleteStreamFunc = async (
+      _m,
+      _t,
+      _s,
+      model,
+      callbacks,
+    ) => {
+      models.push(model);
+      if (scenario === "text") callbacks?.onText?.("partial");
+      if (scenario === "reasoning") callbacks?.onReasoning?.("partial");
+      if (scenario === "cancelled") controller.abort();
+      throw new ProviderStreamError(
+        scenario === "bad-request" ? 400 : 503,
+        "failed",
+      );
+    };
+    const model = scenario === "other-model" ? "compaction" : fallback.primary;
+    const backup =
+      scenario === "same-model" ? { ...fallback, model } : fallback;
+    await expect(
+      withRetry(complete, 0, undefined, backup)(
+        [],
+        [],
+        controller.signal,
+        model,
+      ),
+    ).rejects.toThrow("failed");
+    expect(models).toEqual([model]);
+  });
+
+  test("Ctrl-C during backoff stops before the next attempt", async () => {
+    const controller = new AbortController();
+    const fake = failing([new StreamStalledError(1000)]);
+    const retry = withRetry(fake.fn, 2, () => controller.abort(), fallback);
+    await expect(call(retry, controller.signal)).rejects.toThrow();
     expect(fake.calls()).toBe(1);
   });
 });

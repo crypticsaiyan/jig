@@ -4,6 +4,7 @@ const PROVIDER_URL = "https://openrouter.ai/api/v1/models";
 export async function getContextWindow(
   model: string,
   fallback: number,
+  backup?: string,
 ): Promise<number> {
   try {
     const res = await fetch(PROVIDER_URL, {
@@ -13,8 +14,9 @@ export async function getContextWindow(
     const body = (await res.json()) as {
       data: { id: string; context_length?: number | null }[];
     };
-    const found = body.data.find((m) => m.id === model);
-    return found?.context_length ?? fallback;
+    const window = (id: string) =>
+      body.data.find((m) => m.id === id)?.context_length ?? fallback;
+    return backup ? Math.min(window(model), window(backup)) : window(model);
   } catch {
     return fallback; // offline or timeout
   }

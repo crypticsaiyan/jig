@@ -9,6 +9,8 @@ import type {
 import { createRegistry } from "../src/tool";
 import type { Tool } from "../src/tool/types";
 import { z } from "zod";
+import { withRetry } from "../src/provider/retry";
+import { StreamStalledError } from "../src/provider/stall";
 import {
   callTool,
   echoTool,
@@ -54,6 +56,94 @@ describe("runLoop", () => {
       toolCallId: "call_echo",
       content: JSON.stringify({ echo: "ping" }),
     });
+  });
+
+  test("the backup sees completed tool results without running tools again", async () => {
+    let executions = 0;
+    let failedInput: AgentMessage[] = [];
+    const counted: typeof echoTool = {
+      ...echoTool,
+      execute: async ({ text }) => ({ echo: text, count: ++executions }),
+    };
+    const registry = createRegistry([counted]);
+    const complete: CompleteStreamFunc = async (
+      messages,
+      tools,
+      _signal,
+      model,
+    ) => {
+      if (model === "backup") {
+        expect(messages).toBe(failedInput);
+        expect(tools).toBe(registry.specs);
+        expect(messages.at(-1)).toMatchObject({
+          type: "tool",
+          content: JSON.stringify({ echo: "first", count: 1 }),
+        });
+        return reply("finished");
+      }
+      if (!executions) return callTool("echo", { text: "first" });
+      failedInput = messages;
+      throw new StreamStalledError(1000);
+    };
+    const out = await runLoop(
+      input({
+        complete: withRetry(complete, 0, undefined, {
+          primary: testConfig.loopModel,
+          model: "backup",
+        }),
+        tools: registry,
+      }),
+    );
+    expect(out.stopReason).toBe("stop");
+    expect(out.messages.at(-1)).toMatchObject({ content: "finished" });
+    expect(executions).toBe(1);
+  });
+
+  test("malformed JSON reaches the model and only its corrected call runs", async () => {
+    let executions = 0;
+    const malformed = callTool("echo", { text: "ping" });
+    malformed.message.toolCalls![0]!.arguments = '{"text":"ping"';
+    const corrected = callTool("echo", { text: "ping" });
+    corrected.message.toolCalls![0]!.toolCallId = "call_corrected";
+    const complete: CompleteStreamFunc = async (messages) => {
+      const last = messages.at(-1);
+      if (last?.type === "user") return malformed;
+      if (last?.type === "tool" && last.toolCallId === "call_echo") {
+        expect(executions).toBe(0);
+        expect(last.content).toContain("malformed JSON arguments");
+        return corrected;
+      }
+      expect(last).toMatchObject({
+        type: "tool",
+        toolCallId: "call_corrected",
+        content: '{"echo":"ping"}',
+      });
+      return reply("corrected");
+    };
+    const counted: typeof echoTool = {
+      ...echoTool,
+      execute: async ({ text }) => {
+        executions++;
+        return { echo: text };
+      },
+    };
+    const out = await runLoop(
+      input({ complete, tools: createRegistry([counted]) }),
+    );
+    expect(out.stopReason).toBe("stop");
+    expect(executions).toBe(1);
+  });
+
+  test("repeated malformed calls stop at the iteration limit", async () => {
+    const maxIterations = 2;
+    const malformed = callTool("echo", { text: "ping" });
+    malformed.message.toolCalls![0]!.arguments = '{"text":"ping"';
+    const complete = scripted([malformed, malformed]);
+    const out = await runLoop(
+      input({ complete, config: { ...testConfig, maxIterations } }),
+    );
+    expect(out.stopReason).toBe("max_iterations");
+    expect(complete.calls).toBe(maxIterations);
   });
 
   test("unknown tool becomes an error result, not a crash", async () => {

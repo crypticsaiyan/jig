@@ -1,12 +1,13 @@
-// retries a model call that stalled, lost the connection, or hit a 5xx/429.
-// never after ctrl-c, and only while nothing has streamed yet, so text is never shown twice
+// Never replay a request after its output has been shown.
 
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   ConnectionError,
   OpenRouterError,
   RequestTimeoutError,
   UnexpectedClientError,
 } from "@openrouter/sdk/models/errors";
+import { ProviderStreamError } from "./normalize";
 import { StreamStalledError } from "./stall";
 import type { CompleteStreamFunc, StreamCallbacks } from "./types";
 
@@ -19,15 +20,26 @@ function isRetryable(error: unknown): boolean {
     error instanceof UnexpectedClientError
   )
     return true;
-  if (error instanceof OpenRouterError)
-    return error.statusCode >= 500 || error.statusCode === 429;
-  return false;
+  const status =
+    error instanceof OpenRouterError
+      ? error.statusCode
+      : error instanceof ProviderStreamError
+        ? error.code
+        : 0;
+  return status === 408 || status === 429 || (status >= 500 && status < 600);
 }
+
+type Fallback = {
+  primary: string;
+  model: string;
+  onSwitch?: (model: string) => void;
+};
 
 export function withRetry(
   complete: CompleteStreamFunc,
   retries: number,
   onRetry?: (attempt: number, error: unknown) => void,
+  fallback?: Fallback,
 ): CompleteStreamFunc {
   return async (messages, tools, signal, model, callbacks) => {
     for (let attempt = 1; ; attempt++) {
@@ -45,15 +57,25 @@ export function withRetry(
       try {
         return await complete(messages, tools, signal, model, watched);
       } catch (error) {
-        const giveUp =
-          signal.aborted ||
-          streamed ||
-          attempt > retries ||
-          !isRetryable(error);
-        if (giveUp) throw error;
+        if (signal.aborted || streamed || !isRetryable(error)) throw error;
+        if (attempt > retries) {
+          if (
+            !fallback ||
+            model !== fallback.primary ||
+            model === fallback.model
+          )
+            throw error;
+          fallback.onSwitch?.(fallback.model);
+          return await complete(
+            messages,
+            tools,
+            signal,
+            fallback.model,
+            callbacks,
+          );
+        }
         onRetry?.(attempt, error);
-        await Bun.sleep(1000 * attempt); // 1s, then 2s
-        if (signal.aborted) throw error;
+        await sleep(1000 * attempt, undefined, { signal });
       }
     }
   };
