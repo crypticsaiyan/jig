@@ -1,15 +1,16 @@
 import { useContext, type ReactNode } from "react";
 import { Box } from "ink";
 import { Banner } from "./Banner";
+import { CompactionCard } from "./CompactionCard";
 import type { Item } from "./types";
 import type { ToolResult } from "./summarize";
-import { MiniMascot, TinyMascot, useMascotFits } from "./Mascot";
+import { MiniMascot, useMascotFits } from "./Mascot";
 import { SubagentLine } from "./SubagentLine";
 import { Markdown } from "./Markdown";
 import { fade, userStyle, useTheme } from "./theme";
 import { Dimmed, TranscriptText as Text } from "./TranscriptText";
 
-const toolLabels = new Map([
+export const toolLabels = new Map([
   ["bash", "Shell"],
   ["read_file", "Read file"],
   ["write_file", "Write file"],
@@ -18,7 +19,6 @@ const toolLabels = new Map([
   ["web_search", "Search web"],
   ["web_fetch", "Fetch page"],
   ["subagent", "Subagent"],
-  ["compact", "Compact context"],
 ]);
 
 function MarkedMessage({
@@ -54,6 +54,38 @@ export function AssistantReply({ children }: { children: ReactNode }) {
   return <MarkedMessage marker="•">{children}</MarkedMessage>;
 }
 
+// the left-ruled frame tool calls and compaction share
+export function Card({
+  color,
+  indent = 0,
+  children,
+}: {
+  color: string;
+  indent?: number;
+  children: ReactNode;
+}) {
+  const dimmed = useContext(Dimmed);
+  const theme = useTheme();
+  const { paint } = theme;
+  return (
+    <Box
+      marginLeft={indent + 1}
+      marginRight={1}
+      flexDirection="column"
+      borderStyle="single"
+      borderTop={false}
+      borderRight={false}
+      borderBottom={false}
+      borderColor={dimmed ? fade(theme, color) : color}
+      borderDimColor={dimmed && !paint}
+      {...(paint ? { borderBackgroundColor: paint.background } : {})}
+      paddingX={1}
+    >
+      {children}
+    </Box>
+  );
+}
+
 export function ToolLine({
   id,
   name,
@@ -72,9 +104,7 @@ export function ToolLine({
   calls?: number; // made by this sub-agent
   width: number;
 }) {
-  const dimmed = useContext(Dimmed);
-  const theme = useTheme();
-  const { accent, failure, success, warning, paint } = theme;
+  const { accent, failure, success, warning } = useTheme();
   const color = status
     ? warning
     : ok === undefined
@@ -86,22 +116,9 @@ export function ToolLine({
     status ?? (ok === undefined ? "Running" : ok ? "Done" : "Failed");
   const indent = Math.min(depth * 2, Math.max(0, Math.min(width - 24, 8)));
   const toolName = toolLabels.get(name) ?? name;
-  const fits = useMascotFits(width - indent);
 
   return (
-    <Box
-      marginLeft={indent + 1}
-      marginRight={1}
-      flexDirection="column"
-      borderStyle="single"
-      borderTop={false}
-      borderRight={false}
-      borderBottom={false}
-      borderColor={dimmed ? fade(theme, color) : color}
-      borderDimColor={dimmed && !paint}
-      {...(paint ? { borderBackgroundColor: paint.background } : {})}
-      paddingX={1}
-    >
+    <Card color={color} indent={indent}>
       {name === "subagent" ? (
         <SubagentLine
           {...{ id, summary, ok, status, detail, calls, label, color }}
@@ -110,9 +127,6 @@ export function ToolLine({
       ) : (
         <>
           <Box gap={1}>
-            {name === "compact" && fits && (
-              <TinyMascot mood={ok ? "idle" : "dance"} color={color} />
-            )}
             <Box flexGrow={1} minWidth={0}>
               <Text wrap="truncate-end" bold>
                 {toolName}
@@ -130,7 +144,7 @@ export function ToolLine({
           )}
         </>
       )}
-    </Box>
+    </Card>
   );
 }
 
@@ -193,6 +207,16 @@ export function ItemView({
         >
           <Text>{item.text}</Text>
         </MarkedMessage>
+      );
+    case "compaction":
+      return (
+        <CompactionCard
+          tokensBefore={item.done.tokensBefore}
+          done={item.done}
+          window={item.window}
+          limits={item.limits}
+          width={width}
+        />
       );
     case "tool":
       return (

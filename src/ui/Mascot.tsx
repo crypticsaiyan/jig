@@ -64,6 +64,7 @@ const mirror = (sprite: string[]) =>
 export const moods = {
   idle: [...Array<string[]>(12).fill(idle), blink],
   dance: [wingUp, idle, mirror(wingUp), mirror(idle)],
+  flap: [wingUp, idle],
   happy: [happy],
   oops: [oops],
 };
@@ -202,7 +203,6 @@ function Sprite({
 }) {
   useKeepCursor();
   const theme = useTheme();
-  const dimmed = useContext(Dimmed);
   const body = color ?? theme.accent;
   const sprite = useFrame(frames, still);
   const colors: Record<string, string> = {
@@ -210,14 +210,97 @@ function Sprite({
     "+": fade(theme, body),
   };
 
+  return <Pixels grid={sprite.map((row) => [...row].map((p) => colors[p]))} />;
+}
+
+export type Fill = { color: string; share: number }[]; // shares of the whole jay
+
+// colors the jay's pixels from the feet up; every share present gets a pixel
+export function fillPixels(
+  sprite: string[],
+  fill: Fill,
+  empty: string,
+  shade = (color: string) => color, // for "+" pixels: wing and beak
+) {
+  const total = sprite.join("").replaceAll(".", "").length;
+  const counts = fill.map(({ share }) =>
+    share > 0 ? Math.max(1, Math.round(share * total)) : 0,
+  );
+  let extra = counts.reduce((sum, n) => sum + n, 0) - total;
+  while (extra-- > 0) counts[counts.indexOf(Math.max(...counts))]!--;
+  const queue = fill.flatMap(({ color }, i) =>
+    Array<string>(counts[i]!).fill(color),
+  );
+  let next = 0;
+  return sprite
+    .toReversed()
+    .map((row) =>
+      [...row].map((pixel) => {
+        if (pixel === ".") return undefined;
+        const color = queue[next++] ?? empty;
+        return pixel === "+" ? shade(color) : color;
+      }),
+    )
+    .reverse();
+}
+
+const DRIP_ROWS = 4;
+
+export function FilledMascot({
+  mood,
+  fill,
+  scale,
+  still = false,
+  drip,
+}: {
+  mood: keyof typeof moods;
+  fill: Fill;
+  scale: 1 | 2;
+  still?: boolean;
+  drip?: number; // animation step: color falls from the feet
+}) {
+  useKeepCursor();
+  const theme = useTheme();
+  const { paint } = theme;
+  const sprite = useFrame(moods[mood], still);
+  const scaled = sprite.flatMap((row) =>
+    Array<string>(scale).fill(
+      [...row].map((pixel) => pixel.repeat(scale)).join(""),
+    ),
+  );
+  const grid = fillPixels(
+    scaled,
+    fill,
+    paint?.border ?? "blackBright",
+    (color) => (color.startsWith("#") ? fade(theme, color) : color),
+  );
+  if (drip !== undefined) {
+    const feet = [...scaled.at(-1)!].flatMap((p, x) => (p === "." ? [] : [x]));
+    for (let y = 0; y < DRIP_ROWS; y++)
+      grid.push(
+        [...scaled[0]!].map((_, x) => {
+          const foot = feet.indexOf(x);
+          // each foot drips at its own time
+          return foot !== -1 && (drip + foot * 2) % DRIP_ROWS === y
+            ? fill[0]?.color
+            : undefined;
+        }),
+      );
+  }
+  return <Pixels grid={grid} />;
+}
+
+// two pixel rows per text row; undefined is see-through
+function Pixels({ grid }: { grid: (string | undefined)[][] }) {
+  const theme = useTheme();
+  const dimmed = useContext(Dimmed);
   return (
-    <Box flexDirection="column" width={sprite[0]!.length} flexShrink={0}>
-      {sprite.map((row, y) =>
+    <Box flexDirection="column" width={grid[0]!.length} flexShrink={0}>
+      {grid.map((row, y) =>
         y % 2 ? null : (
           <Text key={y}>
-            {[...row].map((pixel, x) => {
-              const top = colors[pixel];
-              const bottom = colors[sprite[y + 1]![x]!];
+            {row.map((top, x) => {
+              const bottom = grid[y + 1]![x];
               if (!top && !bottom) return " ";
               if (!bottom)
                 return (

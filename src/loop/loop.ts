@@ -89,7 +89,7 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
 
     // compact past compactionRatio of the context window
     if (lastPromptTokens >= cfg.contextWindow * cfg.compactionRatio) {
-      ctx.events?.onCompactStart?.();
+      ctx.events?.onCompactStart?.(lastPromptTokens);
       try {
         const compacted = await compactState(
           { ...currentState(), view: fullView },

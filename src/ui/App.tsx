@@ -4,11 +4,7 @@ import type { Item } from "./types";
 import type { SystemMessage } from "../provider";
 import type { CompleteStreamFunc, Statistics } from "../provider/types";
 import type { CatalogModel } from "../provider/model";
-import {
-  summarizeArgs,
-  summarizeCompaction,
-  summarizeResult,
-} from "./summarize";
+import { summarizeArgs, summarizeResult } from "./summarize";
 import { ItemView } from "./ItemView";
 import {
   optionsFor,
@@ -54,6 +50,9 @@ import { formatCost, formatTokens, StatusBar } from "./StatusBar";
 import type { Registry } from "../tool/types";
 import { runTurn } from "../loop/turn";
 import { compactState } from "../loop/compaction";
+import { contextUsage, type ContextUsage } from "../context/usage";
+import { ContextWindow } from "./ContextWindow";
+import { CompactionCard } from "./CompactionCard";
 import { redoTurn, undoTurn } from "../checkpoint/undo";
 import { doctorReport } from "../doctor";
 import { subtree, type LiveTool } from "./liveTools";
@@ -254,6 +253,8 @@ export function App({
   const runtimeRef = useRef(runtime);
   const [picker, setPicker] = useState<PickerState>();
   const pickerRef = useRef<PickerState | undefined>(undefined);
+  const [compacting, setCompacting] = useState<number>(); // tokens before, while a summary is written
+  const [contextView, setContextView] = useState<ContextUsage>(); // open /context window
   const [operation, setOperation] = useState<string>();
   const [liveText, setLiveText] = useState("");
   const [liveReasoning, setLiveReasoning] = useState("");
@@ -572,31 +573,15 @@ export function App({
     setItems((prev) => [...prev, ...lines]);
   }
 
-  function startCompaction() {
-    updateLiveTools([
-      ...liveToolsRef.current,
-      {
-        id: "compact",
-        name: "compact",
-        summary: "Summarizing earlier messages",
-        depth: 0,
-      },
-    ]);
-  }
-
-  function endCompaction(compaction?: Compaction) {
-    updateLiveTools(liveToolsRef.current.filter((t) => t.id !== "compact"));
-    if (!compaction) return;
+  function endCompaction(done?: Compaction) {
+    setCompacting(undefined);
+    if (!done) return;
     const item: Item = {
       id: nextId++,
-      kind: "tool",
-      name: "compact",
-      depth: 0,
-      ok: true,
-      ...summarizeCompaction(
-        compaction,
-        runtimeRef.current.config.contextWindow,
-      ),
+      kind: "compaction",
+      done,
+      window: runtimeRef.current.config.contextWindow,
+      limits,
     };
     setItems((prev) => [...prev, item]);
   }
@@ -608,7 +593,7 @@ export function App({
     const controller = new AbortController();
     abortRef.current = controller;
     updateRunning(true);
-    startCompaction();
+    setCompacting(before.state.lastPromptTokens);
     try {
       const { config, complete } = runtimeRef.current;
       const compacted = await compactState(
@@ -641,7 +626,7 @@ export function App({
             : String(error),
       );
     } finally {
-      updateLiveTools([]);
+      setCompacting(undefined);
       updateRunning(false);
       abortRef.current = null;
     }
@@ -740,6 +725,10 @@ export function App({
   const contextPercent = Math.round(
     (lastPromptTokens / runtime.config.contextWindow) * 100,
   );
+  const limits = {
+    warnAt: Math.round(runtime.config.pruneRatio * 100),
+    dangerAt: Math.round(runtime.config.compactionRatio * 100),
+  };
   const cacheRate = spent.promptTokens
     ? spent.cachedTokens / spent.promptTokens
     : 0;
@@ -816,6 +805,18 @@ export function App({
       });
     }
     if (text === "/undo" || text === "/redo") return rewind(text);
+    if (text === "/context") {
+      const { config, tools } = runtimeRef.current;
+      setContextView(
+        contextUsage(
+          systemPrompt.content,
+          tools.specs,
+          sessionRef.current.state,
+          config.contextWindow,
+        ),
+      );
+      return;
+    }
     if (text === "/compact") return compactNow();
     if (text === "/exit") return exit(fullscreen ? items : undefined);
     if (text === "/copy") {
@@ -854,6 +855,7 @@ export function App({
           "/theme [name]  Change the color theme",
           "/mode [ask|edits|auto] or Shift+Tab  Choose how much jig does without asking",
           "/copy  Copy the latest assistant reply",
+          "/context  Show what fills the context",
           "/compact  Summarize older messages to free up context",
           "/config  Change limits, models and API keys",
           "/doctor  Check jig's setup and show fixes",
@@ -936,7 +938,7 @@ export function App({
             onToolResult: (call, result, _depth, parentId) => {
               finishTool(call.toolCallId, result, parentId);
             },
-            onCompactStart: startCompaction,
+            onCompactStart: setCompacting,
             onCompactEnd: endCompaction,
           },
         },
@@ -957,6 +959,7 @@ export function App({
     } finally {
       setLiveText("");
       setLiveReasoning("");
+      setCompacting(undefined);
       updateLiveTools([]); // drop lines left by an interrupted sub-agent
       if (approvalRef.current.asks.length) denyAll();
       updateRunning(false);
@@ -970,7 +973,7 @@ export function App({
       setSelectionMode((enabled) => !enabled);
       return;
     }
-    if (picker || pickerRef.current) return;
+    if (picker || pickerRef.current || contextView) return;
     const { asks, selected } = approvalRef.current;
     const current = asks[0];
     if (current) {
@@ -1022,12 +1025,20 @@ export function App({
           approval={ask}
           running={running}
           streaming={Boolean(liveText.trim())}
-          pickerOpen={Boolean(picker)}
+          pickerOpen={Boolean(picker || contextView)}
           previewing={picker?.kind === "theme"}
           mouseEnabled={!selectionMode}
           onCopy={copySelection}
         >
-          {running && abortRef.current && (
+          {compacting !== undefined && (
+            <CompactionCard
+              tokensBefore={compacting}
+              window={runtime.config.contextWindow}
+              limits={limits}
+              width={columns}
+            />
+          )}
+          {running && abortRef.current && compacting === undefined && (
             <Activity
               text={liveText}
               reasoning={liveReasoning}
@@ -1070,13 +1081,22 @@ export function App({
           height={rows}
           history={history}
           busy={running}
-          blocked={Boolean(ask || picker)}
+          blocked={Boolean(ask || picker || contextView)}
           onSubmit={(text) => {
             if (runningRef.current || pickerRef.current) return false;
             void submit(text);
             return true;
           }}
         />
+        {contextView && (
+          <ContextWindow
+            usage={contextView}
+            limits={limits}
+            width={columns}
+            height={rows}
+            onClose={() => setContextView(undefined)}
+          />
+        )}
         {picker?.kind === "config" && picker.editing && (
           <ValuePrompt
             key={picker.editing}
@@ -1133,8 +1153,7 @@ export function App({
           contextTokens={lastPromptTokens}
           contextWindow={runtime.config.contextWindow}
           contextPercent={contextPercent}
-          warnAt={Math.round(runtime.config.pruneRatio * 100)}
-          dangerAt={Math.round(runtime.config.compactionRatio * 100)}
+          {...limits}
           width={columns}
           mode={mode}
           running={running}

@@ -68,6 +68,7 @@ Type `/` for commands:
 | `/model`, `/theme`   | Switch model or color theme                   |
 | `/mode`              | Choose how much jig does without asking       |
 | `/copy`              | Copy the latest reply                         |
+| `/context`           | Show what fills the context, part by part     |
 | `/compact`           | Summarize older messages to free context      |
 | `/config`            | Change limits, models and API keys            |
 | `/status`, `/doctor` | Show tokens and cost, or check the setup      |

@@ -35,7 +35,7 @@ The user switches with /mode or Shift+Tab, or starts in one with --mode. You can
 
 # Sessions and context
 - Sessions are saved per project in .jig/sessions. Continue the latest with `jig -c`, or pick one with /resume.
-- In long sessions old tool output is cleared first, then older messages are replaced by a summary. The settings below say when. /compact writes that summary right away.
+- In long sessions old tool output is cleared first, then older messages are replaced by a summary. The settings below say when. /compact writes that summary right away. /context shows what fills the context, by source.
 
 # Files
 - AGENTS.md: instructions for this project. ~/.config/jig/AGENTS.md: for every project. The project file wins. Read at startup.

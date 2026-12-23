@@ -76,8 +76,7 @@ export const TranscriptItems = memo(function TranscriptItems({
         (index < latestPrompt ||
           (item.kind === "user" && (running || latestReply > index)) ||
           (item.kind === "assistant" && (streaming || index < latestReply)) ||
-          (item.kind === "tool" &&
-            item.ok &&
+          ((item.kind === "compaction" || (item.kind === "tool" && item.ok)) &&
             (running || latestReply > index))));
 
     return (

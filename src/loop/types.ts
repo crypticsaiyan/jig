@@ -91,7 +91,7 @@ export interface LoopEvents {
     depth: number,
     parentId?: string,
   ) => void;
-  onCompactStart?: () => void;
+  onCompactStart?: (tokensBefore: number) => void;
   // undefined: there was nothing to summarize
   onCompactEnd?: (compaction?: Compaction) => void;
 }

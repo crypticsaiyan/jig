@@ -11,6 +11,7 @@ export const COMMANDS = [
   { name: "/new", description: "Start a fresh session" },
   { name: "/rename", description: "Name this session with /rename <name>" },
   { name: "/compact", description: "Summarize older messages to free context" },
+  { name: "/context", description: "Show what fills the context" },
   { name: "/status", description: "Show session and usage details" },
   { name: "/config", description: "Change limits, models and API keys" },
   { name: "/doctor", description: "Check setup and show fixes" },
