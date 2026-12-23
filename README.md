@@ -1,17 +1,15 @@
 <div align="center">
 
-<img src="assets/mascot.gif" alt="jig, a small pixel-art jay" width="480">
+<img src="assets/mascot.gif" alt="jig, a small pixel-art jay" width="120">
 
-**A coding agent for your terminal, built from scratch.**
+**A terminal coding harness, built from scratch.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-f7f3ea?style=flat-square&labelColor=171716)](LICENSE)
 [![Platform: Linux](https://img.shields.io/badge/platform-Linux-f7f3ea?style=flat-square&labelColor=171716&logo=linux&logoColor=f7f3ea)](#install)
 [![Runtime: Bun](https://img.shields.io/badge/runtime-Bun-f7f3ea?style=flat-square&labelColor=171716&logo=bun&logoColor=f7f3ea)](https://bun.sh)
 [![Models: OpenRouter](https://img.shields.io/badge/models-OpenRouter-f7f3ea?style=flat-square&labelColor=171716)](https://openrouter.ai/models)
 
-<img src="assets/demo.gif" alt="jig finds a bug in an invoice calculation, asks before editing the file, fixes it and reruns the tests" width="800">
-
-<sub>A real session with Claude Haiku 5.5, sped up slightly.</sub>
+<img src="assets/demo.gif" alt="jig fixes three failing modules with three sub-agents in parallel, asks before each edit, then reruns the tests" width="100%">
 
 </div>
 
@@ -223,8 +221,6 @@ bun run eval        # calls a real model and costs a few cents
 ```
 
 Tests need no API key. Sandbox tests are skipped if bubblewrap isn't available.
-
-Found a bug? [Open an issue](https://github.com/crypticsaiyan/jig/issues) with the output of `jig doctor`. For a change, include a test that fails without it.
 
 ## License
 
