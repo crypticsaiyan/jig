@@ -51,6 +51,8 @@ export OPENROUTER_API_KEY=...
 jig doctor
 ```
 
+If no key is set, jig asks for one on first start and saves it to `~/.config/jig/openrouter.key`, readable only by you.
+
 ## Usage
 
 ```sh
