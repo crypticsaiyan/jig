@@ -1,5 +1,5 @@
 import { spend } from "./budget";
-import { compact } from "../context/compact";
+import { compactState, estimateTokens } from "./compaction";
 import { prune } from "../context/prune";
 import type { AgentMessage } from "../provider";
 import { dispatchTool } from "./dispatch";
@@ -12,20 +12,6 @@ import type {
   StopReason,
   TokenBudget,
 } from "./types";
-
-function buildMsgView(
-  summary: AgentMessage,
-  summarizedUpTo: number,
-  messages: AgentMessage[],
-): AgentMessage[] {
-  return [summary, ...messages.slice(summarizedUpTo + 1)];
-}
-
-function estimateTokens(messages: AgentMessage[]): number {
-  let chars = 0;
-  for (const message of messages) chars += message.content?.length ?? 0;
-  return chars / 4;
-}
 
 // tells the model its last turn was cut off, so the next message isn't misread
 const INTERRUPT_NOTE: AgentMessage = {
@@ -105,34 +91,23 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
     if (lastPromptTokens >= cfg.contextWindow * cfg.compactionRatio) {
       ctx.events?.onCompactStart?.();
       try {
-        const summaryResult = await compact(
-          previousSummary,
-          previousSummarizedUpTo,
-          messages,
-          ctx.signal,
-          cfg.compactionModel,
-          cfg.transcriptCapChars,
+        const compacted = await compactState(
+          { ...currentState(), view: fullView },
+          cfg,
           input.complete,
+          ctx.signal,
         );
-        if (summaryResult) {
-          const [summary, summarizedUpTo, compactionStats] = summaryResult;
-          lastMessageView = buildMsgView(summary, summarizedUpTo, messages);
-          const freed =
-            estimateTokens(fullView) - estimateTokens(lastMessageView);
-          ctx.events?.onCompactEnd?.({
-            messages: summarizedUpTo - previousSummarizedUpTo,
-            tokensBefore: lastPromptTokens,
-            tokensAfter: Math.max(0, Math.round(lastPromptTokens - freed)),
-          });
+        if (compacted) {
+          const { state: next, stats } = compacted;
+          lastMessageView = next.view;
+          previousSummary = next.summary;
+          previousSummarizedUpTo = next.summarizedUpTo;
+          lastPromptTokens = next.lastPromptTokens;
 
-          previousSummary = summary;
-          previousSummarizedUpTo = summarizedUpTo;
-
-          tokensUsed += compactionStats.totalTokens;
-          spend(ctx.budget, compactionStats);
-        } else {
-          ctx.events?.onCompactEnd?.();
+          tokensUsed += stats.totalTokens;
+          spend(ctx.budget, stats);
         }
+        ctx.events?.onCompactEnd?.(compacted?.compaction);
       } catch (error) {
         if (ctx.signal.aborted) return finish("interrupted");
         throw error;

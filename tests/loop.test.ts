@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { compactState } from "../src/loop/compaction";
 import { runLoop } from "../src/loop/loop";
 import type { LoopInput, LoopState } from "../src/loop/types";
 import type {
@@ -267,6 +268,32 @@ describe("runLoop", () => {
       "start",
       { messages: 1, tokensBefore: 950, tokensAfter: 157 },
     ]);
+  });
+
+  test("compactState keeps the last reply and has nothing left to do after", async () => {
+    const messages: AgentMessage[] = [
+      { type: "user", content: "x".repeat(4000) },
+      { type: "assistant", content: "answer" },
+    ];
+    const before: LoopState = {
+      messages,
+      view: messages,
+      summary: { type: "assistant", content: "" },
+      summarizedUpTo: -1,
+      lastPromptTokens: 1200,
+    };
+    const { signal } = new AbortController();
+    const complete = scripted([reply("short")]);
+    const out = await compactState(before, testConfig, complete, signal);
+    expect(out!.state.messages).toEqual(messages);
+    expect(out!.state.view).toEqual([
+      { type: "user", content: "[SUMMARIZED]\nshort" },
+      { type: "assistant", content: "answer" },
+    ]);
+    expect(out!.state.lastPromptTokens).toBeLessThan(300);
+    expect(
+      await compactState(out!.state, testConfig, complete, signal),
+    ).toBeUndefined();
   });
 
   test("keeps prior state and appends the new turn", async () => {

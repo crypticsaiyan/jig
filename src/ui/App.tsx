@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Box, useApp, useInput, useStdout, useWindowSize } from "ink";
 import type { Item } from "./types";
 import type { SystemMessage } from "../provider";
-import type { CompleteStreamFunc } from "../provider/types";
+import type { CompleteStreamFunc, Statistics } from "../provider/types";
 import type { CatalogModel } from "../provider/model";
 import {
   summarizeArgs,
@@ -49,10 +49,11 @@ import {
 import { saveSettings } from "../settings";
 import { checkOpenRouterKey } from "./KeyPrompt";
 import { ValuePrompt } from "./ValuePrompt";
-import type { LoopConfig } from "../loop/types";
+import type { Compaction, LoopConfig } from "../loop/types";
 import { formatCost, formatTokens, StatusBar } from "./StatusBar";
 import type { Registry } from "../tool/types";
 import { runTurn } from "../loop/turn";
+import { compactState } from "../loop/compaction";
 import { redoTurn, undoTurn } from "../checkpoint/undo";
 import { doctorReport } from "../doctor";
 import { subtree, type LiveTool } from "./liveTools";
@@ -571,6 +572,91 @@ export function App({
     setItems((prev) => [...prev, ...lines]);
   }
 
+  function startCompaction() {
+    updateLiveTools([
+      ...liveToolsRef.current,
+      {
+        id: "compact",
+        name: "compact",
+        summary: "Summarizing earlier messages",
+        depth: 0,
+      },
+    ]);
+  }
+
+  function endCompaction(compaction?: Compaction) {
+    updateLiveTools(liveToolsRef.current.filter((t) => t.id !== "compact"));
+    if (!compaction) return;
+    const item: Item = {
+      id: nextId++,
+      kind: "tool",
+      name: "compact",
+      depth: 0,
+      ok: true,
+      ...summarizeCompaction(
+        compaction,
+        runtimeRef.current.config.contextWindow,
+      ),
+    };
+    setItems((prev) => [...prev, item]);
+  }
+
+  // /compact: summarize now instead of waiting for the limit
+  async function compactNow() {
+    const before = sessionRef.current;
+    if (!before.state) return push("info", "Nothing to compact yet");
+    const controller = new AbortController();
+    abortRef.current = controller;
+    updateRunning(true);
+    startCompaction();
+    try {
+      const { config, complete } = runtimeRef.current;
+      const compacted = await compactState(
+        before.state,
+        config,
+        complete,
+        controller.signal,
+      );
+      if (!compacted) {
+        push("info", "Nothing to compact yet");
+        return;
+      }
+      const { state, compaction, stats } = compacted;
+      addSpent(stats);
+      const next = { ...before, state, updatedAt: Date.now().toString() };
+      sessionRef.current = next;
+      endCompaction(compaction);
+      try {
+        await saveSession(next);
+      } catch (error) {
+        push("error", "cant save session: " + error);
+      }
+    } catch (error) {
+      push(
+        "error",
+        controller.signal.aborted
+          ? "stopped: interrupted"
+          : error instanceof Error
+            ? error.message
+            : String(error),
+      );
+    } finally {
+      updateLiveTools([]);
+      updateRunning(false);
+      abortRef.current = null;
+    }
+  }
+
+  function addSpent(
+    cost: Pick<Statistics, "costUsd" | "promptTokens" | "cachedTokens">,
+  ) {
+    setSpent((prev) => ({
+      costUsd: prev.costUsd + cost.costUsd,
+      promptTokens: prev.promptTokens + cost.promptTokens,
+      cachedTokens: prev.cachedTokens + cost.cachedTokens,
+    }));
+  }
+
   function flushText() {
     const text = liveRef.current.trim();
     liveRef.current = "";
@@ -730,6 +816,7 @@ export function App({
       });
     }
     if (text === "/undo" || text === "/redo") return rewind(text);
+    if (text === "/compact") return compactNow();
     if (text === "/exit") return exit(fullscreen ? items : undefined);
     if (text === "/copy") {
       const reply = items.findLast((item) => item.kind === "assistant");
@@ -767,6 +854,7 @@ export function App({
           "/theme [name]  Change the color theme",
           "/mode [ask|edits|auto] or Shift+Tab  Choose how much jig does without asking",
           "/copy  Copy the latest assistant reply",
+          "/compact  Summarize older messages to free up context",
           "/config  Change limits, models and API keys",
           "/doctor  Check jig's setup and show fixes",
           "Enter  Send a prompt or run the selected command",
@@ -848,45 +936,15 @@ export function App({
             onToolResult: (call, result, _depth, parentId) => {
               finishTool(call.toolCallId, result, parentId);
             },
-            onCompactStart: () =>
-              updateLiveTools([
-                ...liveToolsRef.current,
-                {
-                  id: "compact",
-                  name: "compact",
-                  summary: "Summarizing earlier messages",
-                  depth: 0,
-                },
-              ]),
-            onCompactEnd: (compaction) => {
-              updateLiveTools(
-                liveToolsRef.current.filter((t) => t.id !== "compact"),
-              );
-              if (!compaction) return;
-              const item: Item = {
-                id: nextId++,
-                kind: "tool",
-                name: "compact",
-                depth: 0,
-                ok: true,
-                ...summarizeCompaction(
-                  compaction,
-                  runtimeRef.current.config.contextWindow,
-                ),
-              };
-              setItems((prev) => [...prev, item]);
-            },
+            onCompactStart: startCompaction,
+            onCompactEnd: endCompaction,
           },
         },
       );
       if (saveError) push("error", "cant save session: " + saveError);
       if (checkpointError)
         push("error", "no undo point for this turn: " + checkpointError);
-      setSpent((prev) => ({
-        costUsd: prev.costUsd + budget.costUsd,
-        promptTokens: prev.promptTokens + budget.promptTokens,
-        cachedTokens: prev.cachedTokens + budget.cachedTokens,
-      }));
+      addSpent(budget);
 
       flushText(); // final answer
 
