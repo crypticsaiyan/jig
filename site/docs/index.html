@@ -135,13 +135,13 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
           </p>
           <h3>Limits per turn</h3>
           <p>
-            A turn stops after 20 model calls or 1 million tokens. Raise either
-            when you start jig:
+            A turn stops after 100 model calls or 3 million tokens. Change
+            either with <code>/config</code>, or for one run:
           </p>
           <div class="block">
             <pre
               tabindex="0"
-            ><code>jig --max-iterations 60 --max-tokens 3000000</code></pre>
+            ><code>jig --max-iterations 200 --max-tokens 6000000</code></pre>
           </div>
         </section>
         <section id="commands">
@@ -347,10 +347,14 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
               <code>/tmp</code> can be written. Everything else is read-only.
             </li>
             <li>
-              <strong>Secrets:</strong> <code>~/.ssh</code>,
-              <code>~/.aws</code>, <code>~/.gnupg</code>,
-              <code>~/.docker</code>, <code>~/.config/gh</code> and secret files
-              in your project look empty.
+              <strong>Home folder:</strong> hidden, apart from your project's
+              git repo and installed toolchains such as
+              <code>~/.cargo</code> and <code>~/.bun</code>. Other projects, app
+              logins and shell history can't be read.
+            </li>
+            <li>
+              <strong>Secrets:</strong> <code>.env</code> files and keys in your
+              project can't be read either.
             </li>
             <li>
               <strong>Environment:</strong> your variables are cleared, apart
