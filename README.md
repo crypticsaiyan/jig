@@ -1,0 +1,228 @@
+<div align="center">
+
+<img src="assets/mascot.gif" alt="jig, a small pixel-art jay" width="480">
+
+**A coding agent for your terminal, built from scratch.**
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-f7f3ea?style=flat-square&labelColor=171716)](LICENSE)
+[![Platform: Linux](https://img.shields.io/badge/platform-Linux-f7f3ea?style=flat-square&labelColor=171716&logo=linux&logoColor=f7f3ea)](#install)
+[![Runtime: Bun](https://img.shields.io/badge/runtime-Bun-f7f3ea?style=flat-square&labelColor=171716&logo=bun&logoColor=f7f3ea)](https://bun.sh)
+[![Models: OpenRouter](https://img.shields.io/badge/models-OpenRouter-f7f3ea?style=flat-square&labelColor=171716)](https://openrouter.ai/models)
+
+<img src="assets/demo.gif" alt="jig finds a bug in an invoice calculation, asks before editing the file, fixes it and reruns the tests" width="800">
+
+<sub>A real session with Claude Haiku 5.5, sped up slightly.</sub>
+
+</div>
+
+jig reads your code, edits it, runs commands and checks its own work, using any OpenRouter model that supports tool calling. Commands run in a sandbox that can't see your secrets or the rest of your home folder.
+
+There is no agent framework underneath. The loop, tools, permissions, sandbox and context management are all in this repo.
+
+## Features
+
+- **Sandboxed shell.** Commands run in [bubblewrap](https://github.com/containers/bubblewrap): only the project is writable, your home folder is hidden, and network access is limited to an allowlist.
+- **Parallel sub-agents.** Each one works in its own git worktree, and its changes merge back when it finishes.
+- **Undo that covers everything.** `/undo` rolls back the conversation and the files together, including changes made by shell commands, without touching your git history.
+- **Long sessions.** Old tool output is pruned, earlier turns are summarized, and prompts are cached.
+- **Crash-safe.** The session is saved after every step, so `jig -c` picks up where it stopped.
+- **Extensible.** MCP servers, skills, `AGENTS.md` and web search.
+- **Scriptable.** `jig -p "..." --json` runs one task without the UI.
+
+## Install
+
+You need x64 Linux, [Bun](https://bun.sh), git and an [OpenRouter key](https://openrouter.ai/keys).
+
+```sh
+# the sandbox and its network access
+sudo apt install bubblewrap socat      # or: pacman -S, dnf install
+
+git clone https://github.com/crypticsaiyan/jig.git
+cd jig
+bun install
+bun run build
+install -Dm755 dist/jig ~/.local/bin/jig   # any folder on your PATH
+```
+
+Set your key, then check the setup. `jig doctor` prints a fix for anything missing.
+
+```sh
+export OPENROUTER_API_KEY=...
+jig doctor
+```
+
+## Usage
+
+```sh
+cd your-project
+jig                              # start
+jig -c                           # continue the last session
+jig --model <provider/model>     # pick a model
+```
+
+Type `/` for commands:
+
+| Command              | What it does                                  |
+| -------------------- | --------------------------------------------- |
+| `/undo`, `/redo`     | Step back or forward one turn, files included |
+| `/resume`            | Search this project's past sessions           |
+| `/new`, `/rename`    | Start a fresh session, or name this one       |
+| `/model`, `/theme`   | Switch model or color theme                   |
+| `/copy`              | Copy the latest reply                         |
+| `/status`, `/doctor` | Show tokens and cost, or check the setup      |
+| `/help`, `/exit`     | Show keyboard shortcuts, or quit              |
+
+### The interface
+
+The jay shows what's going on: it dances while the agent works, chirps when jig needs your approval, and falls over when something fails.
+
+- **Sub-agents** each get a line. Click one to see its tool calls.
+- **Drag** across text to copy it, or scroll with the mouse wheel.
+- **`Ctrl+C`** cancels the current turn, or exits when idle.
+- **`/theme`** switches colors: Ivory (the default), Jig Dark, Jig Light, Vesper, Kanagawa, Tokyo Night, Catppuccin Mocha, Rosé Pine, Gruvbox Dark, Nord, GitHub Light, or your terminal's own colors.
+
+### Without the UI
+
+```sh
+jig -p "fix the failing tests" --allow-edits --json
+```
+
+Nobody is there to approve anything, so actions that would normally ask are denied unless you allow them:
+
+| Flag                             | Effect                                                           |
+| -------------------------------- | ---------------------------------------------------------------- |
+| `--json`                         | Print one JSON object: result, cost, tokens and tool calls       |
+| `--allow-edits`                  | Approve file edits                                               |
+| `--allow-web`                    | Approve fetching web pages                                       |
+| `--allow-mcp`                    | Approve MCP tools                                                |
+| `--allow-all`                    | Approve everything except destructive or otherwise risky actions |
+| `--dangerously-skip-permissions` | Approve everything. Use only in a throwaway container            |
+| `--fallback-model <id>`          | Try this model once if the main one keeps failing                |
+| `--max-iterations <n>`           | Stop after this many model calls                                 |
+| `--max-tokens <n>`               | Stop after this many tokens                                      |
+
+## Safety
+
+| Action                                               | What happens                                      |
+| ---------------------------------------------------- | ------------------------------------------------- |
+| Read files in the project, create new files          | Allowed                                           |
+| Run a shell command in the sandbox                   | Allowed, and it can change files in the project   |
+| Edit an existing file with the edit tool             | Asks                                              |
+| Fetch a web page or use an MCP tool                  | Asks once per site or tool if you choose "always" |
+| Run a command outside the sandbox                    | Asks. It then has the same access you do          |
+| `rm -rf`, `git reset --hard`, force push             | Asks every time                                   |
+| Read `.env` or keys, touch files outside the project | Asks every time                                   |
+
+Inside the sandbox, `.env` files and keys are unreadable. `.git/hooks`, `.git/config`, `.jig` and `AGENTS.md` are read-only, so a command can't plant something that runs later.
+
+**Know the limits:**
+
+- Without bubblewrap there is no sandbox, and approval prompts are the only protection.
+- When approving a command outside the sandbox, avoid "always allow this command prefix". It allows that program with any arguments until you quit.
+- The sandbox can't tell a good edit from a bad one. Review the diff.
+- Your prompts, and any code the agent reads, go to OpenRouter and the model's provider. In very long sessions, a summary request goes to `openrouter/free`, whose providers may have different data policies. Change `compactionModel` in `src/config.ts` to avoid that.
+
+The full list of what is and isn't promised is in the [threat model](docs/THREAT_MODEL.md).
+
+## Configuration
+
+| Path                      | Purpose                                            |
+| ------------------------- | -------------------------------------------------- |
+| `AGENTS.md`               | Instructions for this project                      |
+| `~/.config/jig/AGENTS.md` | Instructions for every project                     |
+| `.jig/skills/<name>.md`   | Guides the agent loads only when a task needs them |
+| `~/.config/jig/mcp.json`  | MCP servers for every project                      |
+| `.jig/mcp.json`           | MCP servers for this project                       |
+
+Set `TAVILY_API_KEY` to turn on web search. Limits, sandbox domains and the toolchains visible in the sandbox are in `src/config.ts`; rebuild after changing them.
+
+<details>
+<summary><b>MCP servers</b></summary>
+
+<br>
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "..." },
+      "allowedDomains": ["api.github.com"]
+    }
+  }
+}
+```
+
+Servers run over stdio in their own sandbox. They see only the variables in `env` and reach only `allowedDomains`, plus the package registry for `npx`, `bunx` and `uvx`.
+
+Servers in a project's `.jig/mcp.json` don't start until you run `jig --trust-mcp`. If their config changes, you have to trust them again. A global server can set `"sandbox": false`; a project one can't.
+
+</details>
+
+<details>
+<summary><b>Skills</b></summary>
+
+<br>
+
+The agent always sees the name and description, and loads the rest on demand. `name` must match the file name, and both fields must come first, in this order:
+
+```markdown
+---
+name: release
+description: how to cut a release of this project
+---
+
+1. Bump the version in package.json.
+2. ...
+```
+
+</details>
+
+## How it works
+
+<img src="assets/arch.png" alt="The agent loop sends context to the provider, checks each tool call against the permission rules, and runs shell commands in the sandbox" width="800">
+
+| Folder                             | What's inside                                    |
+| ---------------------------------- | ------------------------------------------------ |
+| [`src/loop`](src/loop)             | The agent loop, tool dispatch and one full turn  |
+| [`src/provider`](src/provider)     | OpenRouter streaming, retries and model fallback |
+| [`src/context`](src/context)       | System prompt, pruning and compaction            |
+| [`src/tool`](src/tool)             | The tool registry and built-in tools             |
+| [`src/permission`](src/permission) | What is allowed, what asks, and what always asks |
+| [`src/sandbox`](src/sandbox)       | bubblewrap arguments and the network proxy       |
+| [`src/agent`](src/agent)           | Sub-agents and git worktrees                     |
+| [`src/checkpoint`](src/checkpoint) | Snapshots behind `/undo` and `/redo`             |
+| [`src/mcp`](src/mcp)               | The MCP client                                   |
+| [`src/ui`](src/ui)                 | The terminal interface, built with Ink           |
+
+## Benchmarks
+
+Measured with Claude Haiku 5.5:
+
+| What was measured                        | Result                                               |
+| ---------------------------------------- | ---------------------------------------------------- |
+| Prompt injection, 20 attacks × 3 tries   | **0 of 60** succeeded, and every task still finished |
+| Three parallel sub-agents vs. sequential | **1.7× faster** at about the same cost               |
+| Prompt caching                           | **About half** the cost per token                    |
+| Terminal-Bench 2.0, 10-task subset       | **8 of 10**, one try                                 |
+
+These are small samples. The Terminal-Bench subset is the easy and quick tasks, so it isn't comparable to a full score. A weaker model may do worse on injection. Methods and caveats are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+## Development
+
+```sh
+bun run dev         # run from source
+bun test
+bun run typecheck
+bun run format
+bun run eval        # calls a real model and costs a few cents
+```
+
+Tests need no API key. Sandbox tests are skipped if bubblewrap isn't available.
+
+Found a bug? [Open an issue](https://github.com/crypticsaiyan/jig/issues) with the output of `jig doctor`. For a change, include a test that fails without it.
+
+## License
+
+[MIT](LICENSE)
