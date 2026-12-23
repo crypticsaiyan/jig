@@ -38,6 +38,11 @@ Even when the model is fooled:
 - `web_fetch` never reaches local or private addresses (localhost, home network, cloud metadata), even through redirects or names that resolve there.
 - Anything outside these rules asks the user first; headless runs deny it.
 
+These hold in Ask and Accept edits mode. The other two trade some of them away:
+
+- **Auto**: a model may approve commands outside the sandbox, websites and MCP tools, so for those actions the promises are only as good as its judgment. It sees the user's messages and the proposed action, never tool output, but the action itself was written by a model that may have been fooled. Destructive commands, secrets, protected files and paths outside the project still ask when jig recognizes them. Auto refuses to start without the sandbox.
+- **Bypass**: nothing is promised beyond what the sandbox does for commands that stay in it.
+
 MCP servers run sandboxed by default. Project servers need startup approval and can't opt out; global servers can explicitly opt out. Starting a server already runs code, before any per-tool approval. A server has access to its own configured environment and allowed domains.
 
 Not promised (the sandbox can't tell good edits from bad ones):

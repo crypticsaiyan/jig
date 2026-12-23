@@ -76,6 +76,7 @@ export function createRegistry(
       parsedArgs.data,
       ctx.permissions,
       ctx.asker,
+      ctx,
     );
 
     if (!allowedToRun.ok)

@@ -13,6 +13,7 @@ export const CONFIG: LoopConfig = {
   loopModel: "anthropic/claude-haiku-5.5",
   //loopModel: "openrouter/free",
   compactionModel: "anthropic/claude-haiku-5.5",
+  reviewModel: "anthropic/claude-haiku-5.5", // auto mode's safety check: a weak model approves more by mistake
   transcriptCapChars: 2000,
 };
 
@@ -21,6 +22,13 @@ export const TOOLS = {
   readFileDefaultLimit: 2000, // lines read_file returns when no limit is given
   bashMaxBufferBytes: 10 * 1024 * 1024, // output larger than this fails the command
   bashTimeoutMs: 120_000, // commands still running after this are killed
+};
+
+// what auto mode's check of risky actions sees
+export const REVIEW = {
+  requests: 10, // the user's latest messages it sees
+  requestChars: 4000, // per message
+  actionChars: 8000, // longer actions go to the user
 };
 
 // web tools

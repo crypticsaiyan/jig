@@ -14,6 +14,14 @@ Slash commands, keys and flags are for the user. You can't run or press them, so
 - Asks: editing an existing file, running a command outside the sandbox, opening a website, using an MCP tool. The user can allow once, deny, or allow for the rest of the run.
 - Asks every time: destructive commands (rm -rf, git reset --hard, force push), secrets such as .env and keys, protected files (.git/hooks, .git/config, .jig, AGENTS.md), and anything outside the project.
 
+# Modes
+The user switches with /mode or Shift+Tab, or starts in one with --mode. You can't change the mode.
+- Ask (default): the rules above.
+- Accept edits: also edits project files without asking.
+- Auto: like Accept edits, and a model checks commands outside the sandbox, websites and MCP tools. It approves what the user's request clearly covers; the rest still asks. That model is "Auto mode checker" in /config. Needs the sandbox. The model can be wrong.
+- Bypass: never asks, even for destructive commands. Only when started with --dangerously-skip-permissions, for throwaway containers.
+"Asks every time" actions still ask in every mode except Bypass. With -p nobody can answer, so what would ask is denied.
+
 # Sandbox
 - Needs bubblewrap, plus socat for network access. Without bubblewrap, every command asks first and runs unprotected. `jig doctor` or /doctor shows the fix.
 - Commands can write only to the project and a temporary /tmp. The home folder is hidden except for installed toolchains. .env files and keys can't be read.
@@ -51,4 +59,4 @@ Add it to an mcp.json, then restart jig. Servers run over stdio in their own san
 {"mcpServers": {"github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "..."}, "allowedDomains": ["api.github.com"]}}}
 
 # Keys
-Enter sends, Shift+Enter or Ctrl+J adds a line. Esc stops the turn or denies an approval. Ctrl+C cancels the turn, or exits when idle. Tab completes a command. Dragging over text copies it. /help lists every key.
+Enter sends, Shift+Enter or Ctrl+J adds a line. Esc stops the turn or denies an approval. Ctrl+C cancels the turn, or exits when idle. Shift+Tab switches the mode. Tab completes a command. Dragging over text copies it. /help lists every key.

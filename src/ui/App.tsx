@@ -11,7 +11,18 @@ import {
   PermissionPrompt,
   type AskRequest,
 } from "./PermissionPrompt";
-import type { UserDecision, Asker, PermSession } from "../permission/types";
+import {
+  findMode,
+  modeProblem,
+  nextMode,
+  usableModes,
+} from "../permission/mode";
+import type {
+  Asker,
+  Mode,
+  PermSession,
+  UserDecision,
+} from "../permission/types";
 import type { Session } from "../session";
 import {
   createSession,
@@ -61,7 +72,7 @@ type ModelRuntime = {
   tools: Registry;
   complete: CompleteStreamFunc;
 };
-type PickerKind = "model" | "resume" | "theme" | "config";
+type PickerKind = "model" | "resume" | "theme" | "config" | "mode";
 type PickerState = {
   kind: PickerKind;
   query: string;
@@ -90,6 +101,7 @@ const pickerTitles: Record<PickerKind, string> = {
   model: "Select a model",
   resume: "Resume a session",
   theme: "Select a theme",
+  mode: "Select a mode",
   config: "Settings · saved for every project",
 };
 
@@ -242,6 +254,7 @@ export function App({
   const [liveReasoning, setLiveReasoning] = useState("");
   const [liveTools, setLiveTools] = useState<LiveTool[]>([]); // running tools in start order; parallel calls get a line each
   const liveToolsRef = useRef<LiveTool[]>([]); // same list, read when a call finishes
+  const [mode, setMode] = useState(permissions.mode?.current ?? "ask");
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
   // spent since jig started (sub-agents included); not saved with the session
@@ -303,6 +316,25 @@ export function App({
     );
   }
 
+  // works mid-turn: the next action follows the new mode
+  function switchMode(next: Mode) {
+    if (permissions.mode) permissions.mode.current = next;
+    setMode(next);
+  }
+
+  function selectMode(id: string) {
+    const next = findMode(id);
+    if (!next) return push("info", "Usage  /mode ask, edits or auto");
+    const problem = modeProblem(next.id, permissions);
+    if (problem)
+      return push(
+        "error",
+        next.id === "auto" ? `${problem}. /doctor shows the fix` : problem,
+      );
+    switchMode(next.id);
+    push("info", `Mode set to ${next.title} · ${next.detail}`);
+  }
+
   async function perform(label: string, work: () => Promise<void>) {
     setOperation(label);
     updateRunning(true);
@@ -317,6 +349,15 @@ export function App({
   }
 
   async function openPicker(kind: PickerKind, query = "", editing?: string) {
+    if (kind === "mode") {
+      const options = usableModes(permissions).map(({ id, title, detail }) => ({
+        id,
+        title,
+        detail,
+      }));
+      updatePicker({ kind, query, options, selected: mode });
+      return;
+    }
     if (kind === "theme" || kind === "config") {
       const options = kind === "theme" ? themeOptions : configOptions();
       updatePicker({ kind, query, options });
@@ -642,6 +683,8 @@ export function App({
     const argument = args.join(" ");
     if (command === "/resume") return openPicker("resume", argument);
     if (command === "/config") return openPicker("config", argument);
+    if (command === "/mode")
+      return argument ? selectMode(argument) : openPicker("mode");
     if (command === "/theme") {
       if (!initialTheme) {
         push("info", "Themes need a full-screen terminal with 256 colors");
@@ -718,6 +761,7 @@ export function App({
           "/resume  Search project sessions · /new  Start a fresh chat",
           "/model [provider/model]  Select a model · /rename <name>  Name this chat",
           "/theme [name]  Change the color theme",
+          "/mode [ask|edits|auto] or Shift+Tab  Choose how much jig does without asking",
           "/copy  Copy the latest assistant reply",
           "/config  Change limits, models and API keys",
           "/doctor  Check jig's setup and show fixes",
@@ -752,6 +796,7 @@ export function App({
         [
           `Session  ${(current.name || current.title).replace(/\s+/g, " ") || "New session"}`,
           `Model    ${runtime.config.loopModel}`,
+          `Mode     ${findMode(mode)?.title}`,
           `Context  ${formatTokens(lastPromptTokens)} / ${formatTokens(runtime.config.contextWindow)} (${contextPercent}%)`,
           `Cost     ${formatCost(spent.costUsd)} this run · ${Math.round(cacheRate * 100)}% cached`,
         ].join("\n"),
@@ -866,6 +911,7 @@ export function App({
       else exit(fullscreen ? items : undefined);
       return;
     }
+    if (key.tab && key.shift) return switchMode(nextMode(permissions));
     if (key.escape) abortRef.current?.abort();
   });
 
@@ -977,6 +1023,7 @@ export function App({
                 if (next) void selectTheme(next);
                 return;
               }
+              if (current.kind === "mode") return void selectMode(id);
               void (current.kind === "model"
                 ? selectModel(id)
                 : selectSession(id));
@@ -999,6 +1046,7 @@ export function App({
           warnAt={Math.round(runtime.config.pruneRatio * 100)}
           dangerAt={Math.round(runtime.config.compactionRatio * 100)}
           width={columns}
+          mode={mode}
           running={running}
           awaitingApproval={Boolean(ask)}
           selectionMode={selectionMode}

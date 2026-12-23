@@ -1,5 +1,7 @@
 import { Box } from "ink";
 import { basename } from "node:path";
+import { findMode } from "../permission/mode";
+import type { Mode } from "../permission/types";
 import { displayDirectory } from "./directory";
 import { useTheme } from "./theme";
 import { TranscriptText as Text } from "./TranscriptText";
@@ -13,6 +15,7 @@ type Props = {
   warnAt: number; // percent where pruning starts
   dangerAt: number; // percent where compaction starts
   width: number;
+  mode: Mode;
   running: boolean;
   awaitingApproval: boolean;
   selectionMode: boolean;
@@ -44,6 +47,7 @@ export function StatusBar({
   warnAt,
   dangerAt,
   width,
+  mode,
   running,
   awaitingApproval,
   selectionMode,
@@ -84,6 +88,13 @@ export function StatusBar({
             {workspace}
           </Text>
         </Box>
+        {mode !== "ask" && (
+          <Box flexShrink={0}>
+            <Text color={mode === "bypass" ? failure : warning}>
+              {width < 55 ? mode : findMode(mode)?.title.toLowerCase()}
+            </Text>
+          </Box>
+        )}
         <Box flexGrow={1} minWidth={0}>
           <Text dimColor wrap="truncate-end">
             {modelName}

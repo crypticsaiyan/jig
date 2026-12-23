@@ -36,3 +36,8 @@ test("the system prompt points to the guide", async () => {
     'load_skill with "jig"',
   );
 });
+
+test("typing a full command name runs that command, not a longer one", () => {
+  for (const { name } of COMMANDS)
+    expect(COMMANDS.find((c) => c.name.startsWith(name))?.name).toBe(name);
+});

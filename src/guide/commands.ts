@@ -4,6 +4,8 @@ export const COMMANDS = [
   { name: "/help", description: "Show keyboard shortcuts" },
   { name: "/copy", description: "Copy the latest reply" },
   { name: "/resume", description: "Search and resume a project session" },
+  // before /model: Enter runs the first match
+  { name: "/mode", description: "Choose how much jig does without asking" },
   { name: "/model", description: "Choose an OpenRouter model" },
   { name: "/theme", description: "Change the color theme" },
   { name: "/new", description: "Start a fresh session" },

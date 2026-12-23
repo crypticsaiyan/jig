@@ -5,7 +5,7 @@ import type { Session } from "../session";
 import { saveSession, sessionPath } from "../session/store";
 import { snapshot, SnapshotTooSlow } from "../checkpoint/shadow";
 import type { Registry } from "../tool/types";
-import { TOOLS, UI } from "../config";
+import { REVIEW, TOOLS, UI } from "../config";
 import { runLoop } from "./loop";
 import type { LoopConfig, LoopEvents, LoopOutput, TokenBudget } from "./types";
 
@@ -72,6 +72,15 @@ export async function runTurn(
   session.updatedAt = Date.now().toString();
   session.model = deps.config.loopModel;
   if (session.title === "") session.title = text.slice(0, UI.titleMaxChars);
+
+  // auto mode judges actions against the user's own words, never tool output
+  if (deps.permissions.mode)
+    deps.permissions.mode.requests = [
+      ...(session.state?.messages ?? []).flatMap((message) =>
+        message.type === "user" ? [message.content] : [],
+      ),
+      text,
+    ].slice(-REVIEW.requests);
 
   // saved after every step, so a crash mid-turn loses at most one step
   let saveError: string | undefined;

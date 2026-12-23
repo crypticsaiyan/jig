@@ -15,7 +15,7 @@ type NumberSetting = {
 type ModelSetting = { kind: "model"; id: ModelId; title: string };
 export type Setting = NumberSetting | ModelSetting;
 
-type ModelId = "loopModel" | "compactionModel";
+type ModelId = "loopModel" | "compactionModel" | "reviewModel";
 type NumberId =
   | "maxIterations"
   | "maxTokens"
@@ -41,6 +41,7 @@ const number = (
 export const SETTINGS: Setting[] = [
   { kind: "model", id: "loopModel", title: "Default model" },
   { kind: "model", id: "compactionModel", title: "Summary model" },
+  { kind: "model", id: "reviewModel", title: "Auto mode checker" },
   number("maxIterations", "Model calls per turn", "", 1, 1000),
   number("maxTokens", "Tokens per turn", "", 10_000, 100_000_000),
   number("bashTimeoutMs", "Command timeout", "s", 5, 3600, 1000),

@@ -17,7 +17,9 @@ import { isGitRepo } from "./agent/worktree";
 import { canSnapshot, holdsHome } from "./checkpoint/shadow";
 import { completeStream, withRetry } from "./provider";
 import { runHeadless } from "./headless";
-import type { PermSession } from "./permission/types";
+import { findMode, modeProblem } from "./permission/mode";
+import { createReviewer } from "./permission/review";
+import type { Mode, PermSession } from "./permission/types";
 import { sandboxProblem, socatAvailable } from "./sandbox/bwrap";
 import { startProxy } from "./sandbox/proxy";
 import { isTrusted, loadServers, trust, trustedFile } from "./mcp/config";
@@ -45,11 +47,25 @@ const systemPrompt = await generateSystemPrompt(process.argv.includes("-p"));
 const argv = process.argv;
 
 const allowAll = argv.includes("--allow-all");
-const allowEdits = argv.includes("--allow-edits"); // evals: edits yes, unsandboxed commands no
 const allowWeb = argv.includes("--allow-web"); // headless: approve web_fetch
 const allowMcp = argv.includes("--allow-mcp"); // headless: approve mcp tools
 // approves everything, always-ask included: only for throwaway containers (Terminal-Bench)
 const skipPermissions = argv.includes("--dangerously-skip-permissions");
+
+function startMode(): Mode {
+  if (skipPermissions) return "bypass";
+  if (!argv.includes("--mode"))
+    return argv.includes("--allow-edits") ? "edits" : "ask"; // evals: edits yes, unsandboxed commands no
+  const mode = findMode(flagValue("--mode"))?.id;
+  if (mode && mode !== "bypass") return mode;
+  console.error(
+    mode
+      ? "bypass mode needs --dangerously-skip-permissions instead of --mode"
+      : "--mode needs ask, edits or auto",
+  );
+  process.exit(1);
+}
+const mode = startMode();
 const json = argv.includes("--json"); // one JSON object on stdout, for scripts
 const parallel = !argv.includes("--sequential"); // benchmarks: tool calls one at a time
 const pIndex = argv.indexOf("-p"); // headless mode
@@ -119,7 +135,21 @@ const permissions: PermSession = {
   projectRoot: process.cwd(),
   sandbox,
   network,
+  mode: { current: mode, bypassAllowed: skipPermissions, requests: [] },
 };
+const wrongMode = modeProblem(mode, permissions);
+if (wrongMode && pIndex !== -1) {
+  console.error(`${wrongMode}. jig doctor shows the fix`);
+  process.exit(1);
+}
+if (wrongMode) {
+  permissions.mode!.current = "ask";
+  notice(`${wrongMode}. Started in Ask mode instead.`);
+}
+if (mode === "bypass" && pIndex === -1)
+  notice(
+    "Bypass mode: jig runs everything without asking, destructive commands included. Use it only where nothing can be lost.",
+  );
 
 // mcp servers: project ones only after --trust-mcp approved their exact config
 async function startMcp(): Promise<Started[]> {
@@ -189,6 +219,8 @@ async function modelRuntime(loopModel: string) {
       : undefined,
   );
 
+  permissions.mode!.review = createReviewer(complete, config.reviewModel);
+
   const shared = [...localTools(), ...mcpTools];
   const childTools = createRegistry(shared, { parallel });
   const tools = createRegistry(
@@ -223,10 +255,8 @@ if (pIndex !== -1) {
       session,
       deps: { complete, systemPrompt, config, tools, permissions },
       allowAll,
-      allowEdits,
       allowWeb,
       allowMcp,
-      skipPermissions,
       json,
       blockedHosts,
     }),

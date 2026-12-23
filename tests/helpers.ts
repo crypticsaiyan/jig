@@ -151,6 +151,7 @@ export const testConfig: LoopConfig = {
   pruneMinGainRatio: 0.2,
   compactionRatio: 0.9,
   compactionModel: "test-model",
+  reviewModel: "test-model",
   loopModel: "test-model",
   transcriptCapChars: 2000,
 };

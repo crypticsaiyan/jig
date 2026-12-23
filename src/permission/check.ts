@@ -1,11 +1,15 @@
 // one tool call: build its key, decide, ask the user if needed, remember "allow always"
 
+import { spend } from "../loop/budget";
+import type { RunContext } from "../loop/types";
 import type { Tool } from "../tool/types";
 import { matchesAny, ruleFor } from "./allowlist";
 import { checkCommand, checkSandboxed } from "./command";
+import { applyMode } from "./mode";
 import { checkEdit, checkPath, resolvePath } from "./path";
 import type {
   Allowed,
+  AskDecision,
   Asker,
   PermDecision,
   PermKey,
@@ -63,17 +67,56 @@ function remember(
   if (rule) permissions.allowList.push(rule);
 }
 
+// auto mode: true when the model approved it
+async function reviewed(
+  tool: Tool<any, unknown>,
+  args: any,
+  permissions: PermSession,
+  run: Pick<RunContext, "signal" | "budget">,
+): Promise<boolean> {
+  const { mode } = permissions;
+  if (!mode?.review) return false;
+  const action = JSON.stringify({ tool: tool.name, args });
+  const { approved, stats } = await mode.review(
+    action,
+    mode.requests,
+    run.signal,
+  );
+  if (stats) spend(run.budget, stats);
+  // the user may have left auto mode while the model was thinking
+  return approved && mode.current === "auto" && !run.signal.aborted;
+}
+
+async function modeAllows(
+  key: PermKey,
+  decision: AskDecision,
+  tool: Tool<any, unknown>,
+  args: any,
+  permissions: PermSession,
+  run: Pick<RunContext, "signal" | "budget">,
+): Promise<boolean> {
+  const verdict = applyMode(key, decision, permissions);
+  if (verdict === "ask") return false;
+  if (verdict === "review" && !(await reviewed(tool, args, permissions, run)))
+    return false;
+  permissions.mode?.onApproved?.(key, decision);
+  return true;
+}
+
 export async function checkPermission(
   tool: Tool<any, unknown>,
   args: any,
   permissions: PermSession,
   asker: Asker,
+  run: Pick<RunContext, "signal" | "budget">,
 ): Promise<Allowed> {
   const key = permissionKey(tool, args, permissions);
   if (key === undefined) return { ok: true };
 
   const decision = decide(key, permissions);
   if (decision === "allowed") return { ok: true };
+  if (await modeAllows(key, decision, tool, args, permissions, run))
+    return { ok: true };
 
   const answer = await asker(key, decision);
   if (answer === "deny") {

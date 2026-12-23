@@ -355,7 +355,7 @@ export function Composer({
         });
         return;
       }
-      if (key.tab) {
+      if (key.tab && !key.shift) {
         completeCommand();
         return;
       }

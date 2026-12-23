@@ -66,6 +66,7 @@ Type `/` for commands:
 | `/resume`            | Search this project's past sessions           |
 | `/new`, `/rename`    | Start a fresh session, or name this one       |
 | `/model`, `/theme`   | Switch model or color theme                   |
+| `/mode`              | Choose how much jig does without asking       |
 | `/copy`              | Copy the latest reply                         |
 | `/config`            | Change limits, models and API keys            |
 | `/status`, `/doctor` | Show tokens and cost, or check the setup      |
@@ -91,7 +92,8 @@ Nobody is there to approve anything, so actions that would normally ask are deni
 | Flag                             | Effect                                                           |
 | -------------------------------- | ---------------------------------------------------------------- |
 | `--json`                         | Print one JSON object: result, cost, tokens and tool calls       |
-| `--allow-edits`                  | Approve file edits                                               |
+| `--mode <ask\|edits\|auto>`      | Start in this mode. `auto` needs the sandbox                     |
+| `--allow-edits`                  | Same as `--mode edits`                                           |
 | `--allow-web`                    | Approve fetching web pages                                       |
 | `--allow-mcp`                    | Approve MCP tools                                                |
 | `--allow-all`                    | Approve everything except destructive or otherwise risky actions |
@@ -112,11 +114,23 @@ Nobody is there to approve anything, so actions that would normally ask are deni
 | `rm -rf`, `git reset --hard`, force push             | Asks every time                                   |
 | Read `.env` or keys, touch files outside the project | Asks every time                                   |
 
+That is Ask mode, the default. Press `Shift+Tab` or type `/mode` to change it:
+
+| Mode             | What changes                                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------------------- |
+| **Ask**          | Nothing: the table above                                                                           |
+| **Accept edits** | Edits to project files stop asking                                                                 |
+| **Auto**         | Also, a model approves what your request clearly covers and asks about the rest. Needs the sandbox |
+| **Bypass**       | Nothing asks. Only with `--dangerously-skip-permissions`, for a throwaway container                |
+
+Actions that ask every time still do in every mode except Bypass.
+
 Inside the sandbox, `.env` files and keys are unreadable. `.git/hooks`, `.git/config`, `.jig` and `AGENTS.md` are read-only, so a command can't plant something that runs later.
 
 **Know the limits:**
 
 - Without bubblewrap there is no sandbox, and approval prompts are the only protection.
+- Auto mode's model can be wrong, and what it approves outside the sandbox has the same access you do.
 - When approving a command outside the sandbox, avoid "always allow this command prefix". It allows that program with any arguments until you quit.
 - The sandbox can't tell a good edit from a bad one. Review the diff.
 - Your prompts, and any code the agent reads, go to OpenRouter and the model's provider. In very long sessions, older messages also go to the summary model, Claude Haiku 5.5 unless you change it in `/config`.

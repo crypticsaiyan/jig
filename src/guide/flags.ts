@@ -8,6 +8,11 @@ const start: Flag[] = [
   { flag: "-c, --continue", description: "Continue the latest session" },
   { flag: "--model", value: "<id>", description: "Use this OpenRouter model" },
   {
+    flag: "--mode",
+    value: "<ask|edits|auto>",
+    description: "How much to do without asking",
+  },
+  {
     flag: "--fallback-model",
     value: "<id>",
     description: "Switch to this model if the main one keeps failing",
@@ -30,6 +35,10 @@ const start: Flag[] = [
     flag: "--sequential",
     description: "Run tool calls one at a time, for benchmarks",
   },
+  {
+    flag: "--dangerously-skip-permissions",
+    description: "Approve everything; only for a throwaway container",
+  },
   { flag: "-h, --help", description: "Show this help" },
 ];
 
@@ -40,16 +49,12 @@ const headless: Flag[] = [
     description: "Run one prompt without the interface",
   },
   { flag: "--json", description: "Print one JSON object: answer, cost, tools" },
-  { flag: "--allow-edits", description: "Approve file edits in the project" },
+  { flag: "--allow-edits", description: "Same as --mode edits" },
   { flag: "--allow-web", description: "Approve opening web pages" },
   { flag: "--allow-mcp", description: "Approve MCP tools" },
   {
     flag: "--allow-all",
     description: "Approve all but destructive or otherwise risky actions",
-  },
-  {
-    flag: "--dangerously-skip-permissions",
-    description: "Approve everything; only for a throwaway container",
   },
 ];
 

@@ -19,6 +19,7 @@ export interface LoopConfig {
   pruneMinGainRatio: number; // apply a prune only if it frees this share of the prompt
   compactionRatio: number; // limit after which compaction fires
   compactionModel: string;
+  reviewModel: string; // checks risky actions in auto mode
   loopModel: string;
   transcriptCapChars: number;
 }

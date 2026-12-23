@@ -1,3 +1,4 @@
+import { spend } from "./budget";
 import { compact } from "../context/compact";
 import { prune } from "../context/prune";
 import type { AgentMessage } from "../provider";
@@ -11,14 +12,6 @@ import type {
   StopReason,
   TokenBudget,
 } from "./types";
-
-function spend(budget: TokenBudget, stats: Statistics): void {
-  budget.used += stats.totalTokens;
-  budget.costUsd += stats.costUsd;
-  budget.promptTokens += stats.promptTokens;
-  budget.cachedTokens += stats.cachedTokens;
-  budget.cacheWriteTokens += stats.cacheWriteTokens;
-}
 
 function buildMsgView(
   summary: AgentMessage,

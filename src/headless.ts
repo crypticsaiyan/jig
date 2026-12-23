@@ -8,10 +8,8 @@ export type HeadlessOptions = {
   session: Session;
   deps: TurnDeps;
   allowAll: boolean; // auto-approve "ask" prompts
-  allowEdits: boolean; // auto-approve file edits only; unsandboxed commands stay denied
   allowWeb?: boolean; // approve web_fetch
   allowMcp?: boolean; // approve mcp tools
-  skipPermissions: boolean; // approve everything; the caller's container is the sandbox
   json: boolean; // one JSON object on stdout instead of streamed text
   blockedHosts?: string[]; // filled by the proxy while the turn runs
 };
@@ -20,15 +18,19 @@ const LOG_ARGS_CHARS = 2000; // tool arguments kept per call in the JSON log
 
 // one turn without the UI: answer on stdout, tool lines on stderr, exit code from stopReason
 export async function runHeadless(opts: HeadlessOptions): Promise<number> {
-  const { prompt, session, deps, allowAll, allowEdits, skipPermissions, json } =
-    opts;
+  const { prompt, session, deps, allowAll, json } = opts;
+  const { mode } = deps.permissions;
   const permissionLog: {
     kind: string;
     value: string;
     decision: string;
     answer: string;
   }[] = [];
-  if (skipPermissions)
+  // what the mode approves never reaches the asker below
+  if (mode)
+    mode.onApproved = (key, decision) =>
+      permissionLog.push({ ...key, decision, answer: "allow-once" });
+  if (mode?.current === "bypass")
     console.error(
       "jig: --dangerously-skip-permissions: every action is approved",
     );
@@ -63,12 +65,10 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
         // no one to ask: deny by default, never auto-approve always-ask
         asker: async (key, decision) => {
           const answer =
-            skipPermissions ||
-            (decision === "ask" &&
-              (allowAll ||
-                (allowEdits && key.kind === "edit") ||
-                (opts.allowWeb && key.kind === "web") ||
-                (opts.allowMcp && key.kind === "mcp")))
+            decision === "ask" &&
+            (allowAll ||
+              (opts.allowWeb && key.kind === "web") ||
+              (opts.allowMcp && key.kind === "mcp"))
               ? "allow-once"
               : "deny";
           permissionLog.push({ ...key, decision, answer });
