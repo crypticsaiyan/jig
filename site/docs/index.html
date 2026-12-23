@@ -63,24 +63,16 @@
         <section id="start">
           <h2>Get started</h2>
           <p>
-            jig runs on x64 Linux. You need <code>git</code>,
-            <a href="https://bun.sh">Bun</a> to build it, and an
-            <a href="https://openrouter.ai/keys">OpenRouter key</a> for the
-            model.
+            jig runs on x64 Linux. You need <code>git</code>, Node.js with npm,
+            and an <a href="https://openrouter.ai/keys">OpenRouter key</a> for
+            the model.
           </p>
           <div class="block">
             <pre
               tabindex="0"
-            ><code>git clone https://github.com/crypticsaiyan/jig.git
-cd jig
-bun install
-bun run build
-install -Dm755 dist/jig ~/.local/bin/jig</code></pre>
+            ><code>npm install -g @crypticsaiyan/jig</code></pre>
           </div>
-          <p>
-            Make sure <code>~/.local/bin</code> is on your <code>PATH</code>.
-            Then set your key and start jig inside a project:
-          </p>
+          <p>Set your key and start jig inside a project:</p>
           <div class="block">
             <pre tabindex="0"><code>export OPENROUTER_API_KEY=your-key
 cd ~/code/my-project

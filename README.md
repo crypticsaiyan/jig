@@ -29,18 +29,16 @@ There is no agent framework underneath. The loop, tools, permissions, sandbox an
 
 ## Install
 
-You need x64 Linux, [Bun](https://bun.sh), git and an [OpenRouter key](https://openrouter.ai/keys).
+You need x64 Linux, git, Node.js with npm, and an [OpenRouter key](https://openrouter.ai/keys).
 
 ```sh
-# the sandbox and its network access
-sudo apt install bubblewrap socat      # or: pacman -S, dnf install
+npm install -g @crypticsaiyan/jig
 
-git clone https://github.com/crypticsaiyan/jig.git
-cd jig
-bun install
-bun run build
-install -Dm755 dist/jig ~/.local/bin/jig   # any folder on your PATH
+# recommended: the sandbox and its network access
+sudo apt install bubblewrap socat      # or: pacman -S, dnf install
 ```
+
+Alpine and other musl-based systems aren't supported.
 
 Set your key, then check the setup. `jig doctor` prints a fix for anything missing.
 
@@ -135,7 +133,7 @@ The full list of what is and isn't promised is in the [threat model](docs/THREAT
 | `~/.config/jig/mcp.json`  | MCP servers for every project                      |
 | `.jig/mcp.json`           | MCP servers for this project                       |
 
-`/config` changes limits, models and API keys, and saves them in `~/.config/jig`. A Tavily key, set there or as `TAVILY_API_KEY`, turns on web search. Sandbox domains and the toolchains visible in the sandbox are in `src/config.ts`; rebuild after changing them.
+`/config` changes limits, models and API keys, and saves them in `~/.config/jig`. A Tavily key, set there or as `TAVILY_API_KEY`, turns on web search. Sandbox domains and the toolchains visible in the sandbox are set in `src/config.ts`, so changing them means building from source.
 
 <details>
 <summary><b>MCP servers</b></summary>
@@ -208,9 +206,18 @@ Measured with Claude Haiku 5.5:
 | Prompt caching                           | **About half** the cost per token                    |
 | Terminal-Bench 2.0, 10-task subset       | **8 of 10**, one try                                 |
 
-These are small samples. The Terminal-Bench subset is the easy and quick tasks, so it isn't comparable to a full score. A weaker model may do worse on injection. Methods and caveats are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+These are small samples. They were measured before 1.0 raised the default limits. The Terminal-Bench subset is the easy and quick tasks, so it isn't comparable to a full score. A weaker model may do worse on injection. Methods and caveats are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Development
+
+Building jig needs [Bun](https://bun.sh).
+
+```sh
+git clone https://github.com/crypticsaiyan/jig.git
+cd jig
+bun install
+bun run build       # creates dist/jig
+```
 
 ```sh
 bun run dev         # run from source

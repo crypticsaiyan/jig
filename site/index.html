@@ -700,17 +700,10 @@
       <section id="install">
         <h2>Install</h2>
         <div class="install">
-          <pre
-            tabindex="0"
-          ><code>git clone https://github.com/crypticsaiyan/jig.git
-cd jig
-bun install
-bun run build
-install -Dm755 dist/jig ~/.local/bin/jig</code></pre>
+          <pre tabindex="0"><code>npm install -g @crypticsaiyan/jig</code></pre>
           <p>
             Set <code>OPENROUTER_API_KEY</code>, then run <code>jig</code> in
-            your project. You need x64 Linux and
-            <a href="https://bun.sh">Bun</a> to build it. Install
+            your project. You need x64 Linux and Node.js with npm. Install
             <code>bubblewrap</code> and <code>socat</code> too: they power the
             sandbox and its network access.
           </p>
