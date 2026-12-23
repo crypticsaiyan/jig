@@ -6,7 +6,9 @@ export type PermKey = {
   value: string; // the command, file path, hostname or server/tool
 };
 
-export type PermDecision = "allowed" | "ask" | "always-ask";
+// ask-once: can't be saved as a rule, but auto mode's model may approve it
+// always-ask: only the user can approve it
+export type PermDecision = "allowed" | "ask" | "ask-once" | "always-ask";
 export type AskDecision = Exclude<PermDecision, "allowed">;
 
 export type Mode = "ask" | "edits" | "auto" | "bypass";

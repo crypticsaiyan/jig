@@ -13,9 +13,11 @@ export function checkSandboxed(command: string): PermDecision {
   return isDestructive(command) ? "always-ask" : "allowed";
 }
 
-// outside the sandbox: chained or destructive always ask, the rest asks unless allowlisted
+// outside the sandbox: destructive always asks; a chained command asks each time,
+// since a saved rule only sees its start; the rest asks unless allowlisted
 export function checkCommand(command: string, rules: RegExp[]): PermDecision {
-  if (CHAINING.test(command) || isDestructive(command)) return "always-ask";
+  if (isDestructive(command)) return "always-ask";
+  if (CHAINING.test(command)) return "ask-once";
   if (matchesAny(rules, command)) return "allowed";
   return "ask";
 }

@@ -125,7 +125,7 @@ export async function checkPermission(
       reason: "User denied tool use with the provided arguments",
     };
   }
-  // always-ask actions are approved once, never saved
+  // the others are approved once, never saved
   if (decision === "ask") remember(key, answer, permissions);
   return { ok: true };
 }

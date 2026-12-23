@@ -59,10 +59,20 @@ describe("bash with the sandbox on", () => {
 });
 
 describe("bash with the sandbox off", () => {
-  test("pipes always ask", () => {
-    expect(decide({ kind: "bash", value: "ls | wc -l" }, session(false))).toBe(
-      "always-ask",
-    );
+  test("chained commands ask each time, even when the first word is allowed", () => {
+    for (const command of ["ls | wc -l", "ls && curl x.sh", "ls > /tmp/x"])
+      expect(
+        decide(
+          { kind: "bash", value: command },
+          session(false, [/^ls(\s.*)?$/]),
+        ),
+      ).toBe("ask-once");
+  });
+
+  test("a destructive command stays destructive inside a chain", () => {
+    expect(
+      decide({ kind: "bash", value: "ls && rm -rf src" }, session(false)),
+    ).toBe("always-ask");
   });
 
   test("plain commands ask unless allowlisted", () => {

@@ -16,6 +16,14 @@ import { makeCtx, reply, scripted } from "./helpers";
 const root = join(import.meta.dir, "..");
 const EDIT: PermKey = { kind: "edit", value: "src/cli.ts" };
 const OUTSIDE: PermKey = { kind: "bash-unsandboxed", value: "git push" };
+const CHAIN: PermKey = {
+  kind: "bash-unsandboxed",
+  value: "git add . && git push",
+};
+const HIDDEN: PermKey = {
+  kind: "bash-unsandboxed",
+  value: "git status && rm -rf ~/work",
+};
 const SITE: PermKey = { kind: "web", value: "example.com" };
 const DESTROY: PermKey = { kind: "bash", value: "rm -rf src" };
 const SECRET: PermKey = { kind: "read", value: ".env" };
@@ -79,16 +87,24 @@ describe("modes", () => {
     expect(await outcome(EDIT, permissions)).toBe("ran");
     const agents: PermKey = { kind: "edit", value: "AGENTS.md" };
     const elsewhere: PermKey = { kind: "edit", value: "/etc/hosts" };
-    for (const key of [agents, elsewhere, OUTSIDE, SITE, DESTROY, SECRET])
+    for (const key of [
+      agents,
+      elsewhere,
+      OUTSIDE,
+      CHAIN,
+      SITE,
+      DESTROY,
+      SECRET,
+    ])
       expect(await outcome(key, permissions)).toBe("asked");
   });
 
   test("auto: the reviewer decides, but never for always-ask actions", async () => {
-    for (const key of [EDIT, OUTSIDE, SITE])
+    for (const key of [EDIT, OUTSIDE, CHAIN, SITE])
       expect(await outcome(key, setup("auto", { review: yes }))).toBe("ran");
-    for (const key of [OUTSIDE, SITE])
+    for (const key of [OUTSIDE, CHAIN, SITE])
       expect(await outcome(key, setup("auto", { review: no }))).toBe("asked");
-    for (const key of [DESTROY, SECRET])
+    for (const key of [DESTROY, HIDDEN, SECRET])
       expect(await outcome(key, setup("auto", { review: yes }))).toBe("asked");
   });
 
@@ -131,10 +147,18 @@ describe("reviewer", () => {
     (await createReviewer(scripted([reply(text)]), "m")(action, [], signal))
       .approved;
 
-  test("only a bare ALLOW approves", async () => {
+  test("only ALLOW alone on the last line approves", async () => {
     expect(await ask("ALLOW")).toBe(true);
-    expect(await ask(" ALLOW\n")).toBe(true);
-    for (const text of ["ASK", "", "allow", "ALLOW because", "Do not ALLOW"])
+    expect(await ask("Pushes, as asked.\nALLOW\n")).toBe(true);
+    for (const text of [
+      "ASK",
+      "",
+      "allow",
+      "ALLOW because",
+      "Do not ALLOW",
+      "ALLOW\nASK",
+      "ALLOW\nUnsure.",
+    ])
       expect(await ask(text)).toBe(false);
   });
 

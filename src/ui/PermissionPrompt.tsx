@@ -24,9 +24,9 @@ const LABELS: Record<PermKey["kind"], string> = {
   mcp: "use mcp tool: ",
 };
 
-// always-ask actions are never saved to the allowlist, so only offer once or deny
+// only plain asks can be saved to the allowlist
 export function optionsFor(key: PermKey, decision: AskDecision): Option[] {
-  if (decision === "always-ask") {
+  if (decision !== "ask") {
     return [
       { label: "allow once", value: "allow-once" },
       { label: "deny", value: "deny" },
@@ -76,7 +76,7 @@ export function PermissionPrompt({
 }) {
   const theme = useTheme();
   const fits = useMascotFits(width);
-  const risky = request.decision === "always-ask";
+  const risky = request.decision !== "ask";
   const options = optionsFor(request.key, request.decision);
   const color = risky ? theme.failure : theme.warning;
   const rows = useRef(new Map<UserDecision, DOMElement>());
