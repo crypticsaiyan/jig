@@ -5,6 +5,7 @@ import { styleText } from "node:util";
 import { isGitRepo } from "./agent/worktree";
 import { PATHS } from "./config";
 import { sandboxProblem, socatAvailable } from "./sandbox/bwrap";
+import { diagnose } from "./sandbox/diagnose";
 
 export type Check = {
   name: string;
@@ -77,11 +78,16 @@ async function checkSandbox(): Promise<Check> {
       detail: `not installed: ${effect}`,
       fix: install("bubblewrap"),
     };
+  const found = diagnose(Bun.which("bwrap") ?? undefined);
   return {
     name,
     status: "warn",
-    detail: `installed but blocked: ${effect}\n${problem.message}`,
-    fix: "allow unprivileged user namespaces for bwrap (often blocked by AppArmor on Ubuntu, or inside containers)",
+    detail: [
+      `installed but blocked: ${effect}`,
+      problem.message,
+      ...(found ? [found.cause] : []),
+    ].join("\n"),
+    fix: found?.fix ?? "let bwrap create user namespaces on this system",
   };
 }
 

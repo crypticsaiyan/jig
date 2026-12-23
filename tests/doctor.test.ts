@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkApiKey } from "../src/doctor";
+import { diagnose } from "../src/sandbox/diagnose";
 
 const cli = join(import.meta.dir, "../src/cli.ts");
 let dir: string; // the project and the whole PATH, so no real tools are found
@@ -56,4 +57,34 @@ test("key check: valid, rejected, server error, unreachable", async () => {
   expect((await checkApiKey("500", url)).status).toBe("warn");
   await server.stop(true);
   expect((await checkApiKey("200", url)).status).toBe("warn");
+});
+
+describe("why the sandbox is blocked", () => {
+  const system = (settings: Record<string, string>, files: string[] = []) => ({
+    readSetting: (path: string) => settings[path.split("/").at(-1)!],
+    exists: (path: string) => files.includes(path),
+  });
+  const apparmor = { apparmor_restrict_unprivileged_userns: "1" };
+
+  test("names the cause it can see", () => {
+    expect(diagnose("/usr/bin/bwrap", system(apparmor))?.fix).toContain(
+      "profile bwrap /usr/bin/bwrap",
+    );
+    expect(
+      diagnose(
+        undefined,
+        system(apparmor, ["/etc/apparmor.d/bwrap-userns-restrict"]),
+      )?.fix,
+    ).toBe("sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict");
+    expect(
+      diagnose(undefined, system({ max_user_namespaces: "0" }))?.fix,
+    ).toContain("user.max_user_namespaces");
+    expect(
+      diagnose(undefined, system({ unprivileged_userns_clone: "0" }))?.fix,
+    ).toContain("kernel.unprivileged_userns_clone");
+    expect(
+      diagnose(undefined, system(apparmor, ["/.dockerenv"]))?.cause,
+    ).toContain("container");
+    expect(diagnose(undefined, system({}))).toBeUndefined();
+  });
 });
