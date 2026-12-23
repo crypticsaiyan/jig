@@ -59,6 +59,7 @@ export const PATHS = {
   globalMcp: join(GLOBAL_DIR, "mcp.json"),
   globalConfigDir: GLOBAL_DIR,
   settings: join(GLOBAL_DIR, "settings.json"),
+  apiKey: join(GLOBAL_DIR, "openrouter.key"), // .key: treated as a secret (permission/policy.ts)
   projectAgentsMd: join(process.cwd(), "AGENTS.md"),
   globalAgentsMd: join(GLOBAL_DIR, "AGENTS.md"),
 };

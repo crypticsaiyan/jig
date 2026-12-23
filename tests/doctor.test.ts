@@ -26,7 +26,7 @@ async function doctor() {
 test("runs without a key or any tools, and fails on the key", async () => {
   const { out, code } = await doctor();
   expect(code).toBe(1);
-  expect(out).toContain("OPENROUTER_API_KEY not set");
+  expect(out).toContain("not set or saved");
   expect(out).toContain("install bubblewrap with your package manager");
   expect(out).toContain("install socat");
   expect(out).toContain("install git");

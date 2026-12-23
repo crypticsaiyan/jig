@@ -1,7 +1,11 @@
 import { Box, render, renderToString } from "ink";
 import { App } from "./ui/App";
-import { defaultTheme, findTheme } from "./ui/theme";
-import { readSettings } from "./settings";
+import {
+  fullscreen,
+  loadTheme,
+  renderOptions,
+  startRawMode,
+} from "./ui/screen";
 import { TranscriptItems } from "./ui/Transcript";
 import { generateSystemPrompt } from "./context/system_prompt";
 import { createSession, loadLatestSession } from "./session/store";
@@ -218,25 +222,9 @@ if (pIndex !== -1) {
   );
 }
 
-const fullscreen = Boolean(
-  process.stdout.isTTY && process.env.INK_SCREEN_READER !== "true",
-);
-
-async function loadTheme() {
-  if (!fullscreen || process.stdout.getColorDepth() < 8) return undefined;
-  try {
-    const { theme } = await readSettings(PATHS.settings);
-    return findTheme(theme) ?? defaultTheme;
-  } catch (error) {
-    console.error(`settings ignored: ${PATHS.settings}: ${error}`);
-    return defaultTheme;
-  }
-}
-
 const initialTheme = await loadTheme();
 const checkpoints = await canSnapshot();
-// Ink queries the terminal before raw mode is on, so the reply would echo
-if (fullscreen && process.stdin.isTTY) process.stdin.setRawMode(true);
+startRawMode();
 const ui = render(
   <App
     systemPrompt={systemPrompt}
@@ -251,12 +239,7 @@ const ui = render(
     fullscreen={fullscreen}
     initialTheme={initialTheme}
   />,
-  {
-    exitOnCtrlC: false,
-    alternateScreen: fullscreen,
-    kittyKeyboard: { mode: "auto" },
-    ...(fullscreen ? { interactive: true } : {}),
-  },
+  renderOptions,
 );
 const transcript = await ui.waitUntilExit();
 if (fullscreen && Array.isArray(transcript)) {

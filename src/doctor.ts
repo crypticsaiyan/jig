@@ -2,8 +2,8 @@
 
 import { execFile } from "node:child_process";
 import { styleText } from "node:util";
-import dotenv from "dotenv";
 import { isGitRepo } from "./agent/worktree";
+import { PATHS } from "./config";
 import { sandboxProblem, socatAvailable } from "./sandbox/bwrap";
 
 export type Check = {
@@ -34,10 +34,14 @@ export async function checkApiKey(
   url = KEY_URL,
 ): Promise<Check> {
   const name = "OpenRouter key";
-  const fix =
-    "get a key at https://openrouter.ai/keys, then: export OPENROUTER_API_KEY=...";
+  const fix = `get a key at https://openrouter.ai/keys, then set OPENROUTER_API_KEY or save it in ${PATHS.apiKey}`;
   if (!key)
-    return { name, status: "fail", detail: "OPENROUTER_API_KEY not set", fix };
+    return {
+      name,
+      status: "fail",
+      detail: "not set or saved: jig asks for it on start",
+      fix,
+    };
   try {
     const { status, ok } = await fetch(url, {
       headers: { authorization: `Bearer ${key}` },
@@ -166,7 +170,6 @@ export async function doctorReport(
 
 // returns the exit code
 export async function runDoctor(): Promise<number> {
-  dotenv.config({ quiet: true }); // same key lookup as jig itself
   const { text, failed } = await doctorReport(
     process.cwd(),
     process.stdout.isTTY,
