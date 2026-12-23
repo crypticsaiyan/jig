@@ -1,19 +1,24 @@
 import { Box, Text } from "ink";
+import { basename } from "node:path";
+import { displayDirectory } from "./directory";
+import { accent, failure, warning } from "./theme";
 
 type Props = {
   model: string;
+  directory: string;
   contextPercent: number;
   contextTokens: number;
   contextWindow: number;
   warnAt: number; // percent where pruning starts
   dangerAt: number; // percent where compaction starts
-  title: string;
-  status: string;
+  width: number;
+  running: boolean;
+  awaitingApproval: boolean;
   costUsd: number; // spent since jig started
   cacheRate: number; // share of prompt tokens served from the provider's cache
 };
 
-function formatTokens(n: number): string {
+export function formatTokens(n: number): string {
   if (n < 1000) return String(n);
   if (n < 1_000_000) {
     const k = n / 1000;
@@ -23,45 +28,81 @@ function formatTokens(n: number): string {
 }
 
 // cents are too coarse for cheap models: $0.0042
-function formatCost(usd: number): string {
+export function formatCost(usd: number): string {
   return usd < 1 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
 }
 
 export function StatusBar({
   model,
+  directory,
   contextWindow,
   contextTokens,
   contextPercent,
   warnAt,
   dangerAt,
-  title,
-  status,
+  width,
+  running,
+  awaitingApproval,
   costUsd,
   cacheRate,
 }: Props) {
   const contextColor =
     contextPercent >= dangerAt
-      ? "red"
+      ? failure
       : contextPercent >= warnAt
-        ? "yellow"
-        : "gray";
+        ? warning
+        : undefined;
+
+  const wide = width >= 96;
+  const path = displayDirectory(directory);
+  const workspace =
+    width < 55 && path !== "~" ? basename(directory) || path : path;
+  const modelName = model.slice(model.lastIndexOf("/") + 1);
+  const shortcuts = awaitingApproval
+    ? "Ctrl+C cancel turn"
+    : running
+      ? "Esc interrupt · Ctrl+C cancel"
+      : "";
 
   return (
-    <Box width="100%" justifyContent="space-between">
-      <Box>
-        <Text dimColor>
-          {model} · ctx {formatTokens(contextTokens)} /{" "}
-          {formatTokens(contextWindow)}{" "}
-        </Text>
-        <Text color={contextColor}>{contextPercent}%</Text>
-        <Text dimColor>
-          {" "}
-          · {formatCost(costUsd)} · cache {Math.round(cacheRate * 100)}%
-        </Text>
+    <Box
+      width="100%"
+      flexDirection="column"
+      flexShrink={0}
+      paddingLeft={3}
+      paddingRight={1}
+    >
+      <Box gap={1}>
+        <Box maxWidth={Math.max(4, Math.floor(width / 3))} flexShrink={0}>
+          <Text color={accent} wrap="truncate-start">
+            {workspace}
+          </Text>
+        </Box>
+        <Box flexGrow={1} minWidth={0}>
+          <Text dimColor wrap="truncate-end">
+            {modelName}
+          </Text>
+        </Box>
+        <Box flexShrink={0}>
+          <Text dimColor>ctx </Text>
+          <Text {...(contextColor ? { color: contextColor } : {})}>
+            {contextPercent}%
+          </Text>
+          {wide && (
+            <Text dimColor>
+              {" "}
+              ({formatTokens(contextTokens)}/{formatTokens(contextWindow)}) ·{" "}
+              {formatCost(costUsd)} · cache {Math.round(cacheRate * 100)}%
+            </Text>
+          )}
+          {!running && width >= 55 && <Text dimColor> · / commands</Text>}
+        </Box>
       </Box>
-      <Text dimColor>
-        {title || "new session"} . {status}
-      </Text>
+      {shortcuts && (
+        <Text dimColor wrap="truncate-end">
+          {shortcuts}
+        </Text>
+      )}
     </Box>
   );
 }

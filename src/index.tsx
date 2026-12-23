@@ -1,8 +1,9 @@
-import { render } from "ink";
+import { Box, render, renderToString } from "ink";
 import { App } from "./ui/App";
+import { TranscriptItems } from "./ui/Transcript";
 import { generateSystemPrompt } from "./context/system_prompt";
 import { createSession, loadLatestSession } from "./session/store";
-import { getContextWindow } from "./provider/model";
+import { getContextWindow, listModels } from "./provider/model";
 import { CONFIG, PATHS, PROVIDER, SANDBOX } from "./config";
 import { localTools, createRegistry } from "./tool";
 import { createSubagentTool } from "./agent/subagent";
@@ -23,7 +24,7 @@ const flagValue = (name: string): string | undefined => {
 };
 
 // benchmarks pick the model and limits per run
-const loopModel = flagValue("--model") ?? CONFIG.loopModel;
+const requestedModel = flagValue("--model");
 const fallbackModel = flagValue("--fallback-model");
 if (
   process.argv.includes("--fallback-model") &&
@@ -32,17 +33,10 @@ if (
   console.error("--fallback-model needs a model id");
   process.exit(1);
 }
-const config = {
-  ...CONFIG,
-  loopModel,
-  maxIterations: Number(flagValue("--max-iterations") ?? CONFIG.maxIterations),
-  maxTokens: Number(flagValue("--max-tokens") ?? CONFIG.maxTokens),
-  contextWindow: await getContextWindow(
-    loopModel,
-    CONFIG.contextWindow,
-    fallbackModel,
-  ),
-};
+const maxIterations = Number(
+  flagValue("--max-iterations") ?? CONFIG.maxIterations,
+);
+const maxTokens = Number(flagValue("--max-tokens") ?? CONFIG.maxTokens);
 
 const systemPrompt = await generateSystemPrompt(process.argv.includes("-p"));
 
@@ -143,41 +137,62 @@ process.on("exit", () => killAll(mcp));
 const mcpTools = mcp.flatMap((s) => s.tools);
 
 const childTools = createRegistry([...localTools, ...mcpTools], { parallel });
+const worktree = await isGitRepo(process.cwd()); // parallel sub-agents need git
 
-// every model call (turns, sub-agents, compaction) retries stalls and network errors
-const complete = withRetry(
-  completeStream,
-  PROVIDER.retries,
-  // headless can print; in the UI stderr would garble the screen
-  pIndex === -1
-    ? undefined
-    : (attempt, error) =>
-        console.error(`  retrying model call (${attempt}): ${error}`),
-  fallbackModel
-    ? {
-        primary: loopModel,
-        model: fallbackModel,
-        ...(pIndex !== -1 && {
-          onSwitch: (model: string) =>
-            console.error(`  switching to backup model: ${model}`),
-        }),
-      }
-    : undefined,
-);
+async function modelRuntime(loopModel: string) {
+  const config = {
+    ...CONFIG,
+    loopModel,
+    maxIterations,
+    maxTokens,
+    contextWindow: await getContextWindow(
+      loopModel,
+      CONFIG.contextWindow,
+      fallbackModel,
+    ),
+  };
 
-const tools = createRegistry(
-  [
-    ...localTools,
-    ...mcpTools,
-    createSubagentTool({
-      complete,
-      config,
-      tools: childTools,
-      systemPrompt,
-      worktree: await isGitRepo(process.cwd()), // parallel sub-agents need git
-    }),
-  ],
-  { parallel },
+  // every model call (turns, sub-agents, compaction) retries stalls and network errors
+  const complete = withRetry(
+    completeStream,
+    PROVIDER.retries,
+    // headless can print; in the UI stderr would garble the screen
+    pIndex === -1
+      ? undefined
+      : (attempt, error) =>
+          console.error(`  retrying model call (${attempt}): ${error}`),
+    fallbackModel
+      ? {
+          primary: loopModel,
+          model: fallbackModel,
+          ...(pIndex !== -1 && {
+            onSwitch: (model: string) =>
+              console.error(`  switching to backup model: ${model}`),
+          }),
+        }
+      : undefined,
+  );
+
+  const tools = createRegistry(
+    [
+      ...localTools,
+      ...mcpTools,
+      createSubagentTool({
+        complete,
+        config,
+        tools: childTools,
+        systemPrompt,
+        worktree,
+      }),
+    ],
+    { parallel },
+  );
+
+  return { config, complete, tools };
+}
+
+const { config, complete, tools } = await modelRuntime(
+  requestedModel ?? session.model ?? CONFIG.loopModel,
 );
 
 if (pIndex !== -1) {
@@ -201,7 +216,10 @@ if (pIndex !== -1) {
   );
 }
 
-render(
+const fullscreen = Boolean(
+  process.stdout.isTTY && process.env.INK_SCREEN_READER !== "true",
+);
+const ui = render(
   <App
     systemPrompt={systemPrompt}
     session={session}
@@ -209,9 +227,26 @@ render(
     tools={tools}
     permissions={permissions}
     complete={complete}
+    listModels={listModels}
+    modelRuntime={modelRuntime}
     checkpoints={await canSnapshot()}
+    fullscreen={fullscreen}
   />,
   {
     exitOnCtrlC: false,
+    alternateScreen: fullscreen,
+    kittyKeyboard: { mode: "auto" },
+    ...(fullscreen ? { interactive: true } : {}),
   },
 );
+const transcript = await ui.waitUntilExit();
+if (fullscreen && Array.isArray(transcript)) {
+  const columns = process.stdout.columns || 80;
+  const output = renderToString(
+    <Box flexDirection="column">
+      <TranscriptItems items={transcript} width={columns} />
+    </Box>,
+    { columns },
+  );
+  if (output.trim()) process.stdout.write(output + "\n");
+}

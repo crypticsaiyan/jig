@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { liveLines, subtree, type LiveTool } from "../src/ui/liveTools";
+import { summarizeResult } from "../src/ui/summarize";
 
 const tool = (id: string, parentId?: string, ok?: boolean): LiveTool => ({
   id,
@@ -43,5 +44,26 @@ describe("live tools", () => {
   test("subtree takes a call and only its own calls", () => {
     const tools = [tool("a"), tool("b"), tool("a1", "a"), tool("b1", "b")];
     expect(subtree(tools, "a").map((t) => t.id)).toEqual(["a", "a1"]);
+  });
+
+  test("tool cards distinguish unfinished, denied, failed, and successful calls", () => {
+    expect(summarizeResult("bash")).toEqual({
+      ok: false,
+      status: "Unfinished",
+    });
+    expect(summarizeResult("bash", "Not allowed to run tool: bash")).toEqual({
+      ok: false,
+      status: "Denied",
+    });
+    expect(summarizeResult("bash", '{"stdout":"","exitCode":-1}')).toEqual({
+      ok: false,
+      detail: "exit -1",
+    });
+    expect(
+      summarizeResult(
+        "read_file",
+        '{"content":"hello","totalLines":4,"truncated":true}',
+      ),
+    ).toEqual({ ok: true, detail: "4 lines · partial read" });
   });
 });

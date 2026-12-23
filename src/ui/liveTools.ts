@@ -1,6 +1,8 @@
 // running tool calls, shown as a tree: sub-agent calls under their sub-agent
 
-export type LiveTool = {
+import type { ToolResult } from "./summarize";
+
+export type LiveTool = Pick<ToolResult, "detail" | "status"> & {
   id: string;
   name: string;
   summary: string;

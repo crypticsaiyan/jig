@@ -1,5 +1,7 @@
-import { Box, Text } from "ink";
+import { Box } from "ink";
 import { lexer, type MarkedToken, type Token, type Tokens } from "marked";
+import { accent } from "./theme";
+import { TranscriptText as Text } from "./TranscriptText";
 
 // inline tokens (inside a paragraph, heading, list item) become nested <Text>
 function Inline({ tokens }: { tokens: Token[] }) {
@@ -33,11 +35,11 @@ function InlineToken({ token }: { token: MarkedToken }) {
         </Text>
       );
     case "codespan":
-      return <Text color="cyan">{token.text}</Text>;
+      return <Text color={accent}>{token.text}</Text>;
     case "link":
       return (
         <Text>
-          <Text color="blue" underline>
+          <Text color={accent} underline>
             <Inline tokens={token.tokens} />
           </Text>
           {token.href !== token.text ? (
@@ -65,7 +67,7 @@ function InlineToken({ token }: { token: MarkedToken }) {
   }
 }
 
-function List({ token }: { token: Tokens.List }) {
+function List({ token, width }: { token: Tokens.List; width: number }) {
   const start = typeof token.start === "number" ? token.start : 1;
   return (
     <Box flexDirection="column">
@@ -82,8 +84,11 @@ function List({ token }: { token: Tokens.List }) {
             <Box flexShrink={0} marginRight={1}>
               <Text>{marker}</Text>
             </Box>
-            <Box flexDirection="column">
-              <Blocks tokens={item.tokens} />
+            <Box flexDirection="column" flexGrow={1} minWidth={0}>
+              <Blocks
+                tokens={item.tokens}
+                width={Math.max(1, width - marker.length - 1)}
+              />
             </Box>
           </Box>
         );
@@ -97,6 +102,11 @@ function plainText(tokens: Token[]): string {
   return tokens
     .map((t) => {
       const token = t as MarkedToken;
+      if (token.type === "link") {
+        const label = plainText(token.tokens);
+        return token.href === token.text ? label : `${label} (${token.href})`;
+      }
+      if (token.type === "image") return `[image: ${token.text}]`;
       if ("tokens" in token && token.tokens) return plainText(token.tokens);
       return "text" in token ? token.text : "";
     })
@@ -119,11 +129,40 @@ function pad(
 }
 
 // box-drawn grid
-function Table({ token }: { token: Tokens.Table }) {
+function Table({ token, width }: { token: Tokens.Table; width: number }) {
   const rows = [token.header, ...token.rows];
   const widths = token.header.map((_, col) =>
-    Math.max(3, ...rows.map((r) => plainText(r[col]?.tokens ?? []).length)),
+    Math.max(
+      3,
+      ...rows.map((r) => Bun.stringWidth(plainText(r[col]?.tokens ?? []))),
+    ),
   );
+
+  if (widths.reduce((total, cell) => total + cell + 3, 1) > width) {
+    if (!token.rows.length)
+      return (
+        <Text bold>
+          {token.header.map((cell) => plainText(cell.tokens)).join(" · ")}
+        </Text>
+      );
+    return (
+      <Box flexDirection="column" gap={1}>
+        {token.rows.map((row, index) => (
+          <Box key={index} flexDirection="column">
+            {token.header.map((cell, col) => (
+              <Text key={col}>
+                <Text bold>
+                  <Inline tokens={cell.tokens} />
+                </Text>
+                {" · "}
+                <Inline tokens={row[col]?.tokens ?? []} />
+              </Text>
+            ))}
+          </Box>
+        ))}
+      </Box>
+    );
+  }
 
   // ┌───┬───┐ style lines; each column is its width plus one space on each side
   const rule = (left: string, mid: string, right: string) =>
@@ -136,7 +175,7 @@ function Table({ token }: { token: Tokens.Table }) {
         const align = header ? "center" : (token.align[c] ?? null);
         const [before, after] = pad(
           widths[c] ?? 3,
-          plainText(cell.tokens).length,
+          Bun.stringWidth(plainText(cell.tokens)),
           align,
         );
         return (
@@ -165,7 +204,7 @@ function Table({ token }: { token: Tokens.Table }) {
   );
 }
 
-function Block({ token }: { token: MarkedToken }) {
+function Block({ token, width }: { token: MarkedToken; width: number }) {
   switch (token.type) {
     case "heading":
       return (
@@ -188,17 +227,17 @@ function Block({ token }: { token: MarkedToken }) {
         <Text>{token.text}</Text>
       );
     case "list":
-      return <List token={token} />;
+      return <List token={token} width={width} />;
     case "code":
       return (
         <Box
           flexDirection="column"
           borderStyle="round"
-          borderColor="gray"
+          borderDimColor
           paddingX={1}
         >
           {token.lang ? <Text dimColor>{token.lang}</Text> : null}
-          <Text>{token.text}</Text>
+          <Text>{token.text.replaceAll("\t", "    ")}</Text>
         </Box>
       );
     case "blockquote":
@@ -206,19 +245,19 @@ function Block({ token }: { token: MarkedToken }) {
         <Box
           flexDirection="column"
           borderStyle="single"
-          borderColor="gray"
+          borderDimColor
           borderTop={false}
           borderRight={false}
           borderBottom={false}
           paddingLeft={1}
         >
-          <Blocks tokens={token.tokens} />
+          <Blocks tokens={token.tokens} width={Math.max(1, width - 2)} />
         </Box>
       );
     case "table":
-      return <Table token={token} />;
+      return <Table token={token} width={width} />;
     case "hr":
-      return <Text dimColor>{"─".repeat(40)}</Text>;
+      return <Text dimColor>{"─".repeat(Math.min(width, 40))}</Text>;
     case "html":
       return <Text>{token.text}</Text>;
     case "space":
@@ -230,19 +269,27 @@ function Block({ token }: { token: MarkedToken }) {
   }
 }
 
-function Blocks({ tokens, gap = 0 }: { tokens: Token[]; gap?: number }) {
+function Blocks({
+  tokens,
+  width,
+  gap = 0,
+}: {
+  tokens: Token[];
+  width: number;
+  gap?: number;
+}) {
   return (
     <Box flexDirection="column" gap={gap}>
       {tokens
         .filter((t) => t.type !== "space")
         .map((t, i) => (
-          <Block key={i} token={t as MarkedToken} />
+          <Block key={i} token={t as MarkedToken} width={width} />
         ))}
     </Box>
   );
 }
 
 // renders a finished markdown string as Ink components
-export function Markdown({ text }: { text: string }) {
-  return <Blocks tokens={lexer(text)} gap={1} />;
+export function Markdown({ text, width }: { text: string; width: number }) {
+  return <Blocks tokens={lexer(text)} width={width} gap={1} />;
 }

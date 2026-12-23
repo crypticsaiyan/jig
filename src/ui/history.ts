@@ -1,5 +1,5 @@
 import type { AgentMessage } from "../provider";
-import { isToolError, summarizeArgs } from "./summarize";
+import { summarizeArgs, summarizeResult } from "./summarize";
 import type { Item } from "./types";
 
 // rebuild display items from saved history, so a resumed session shows the old conversation
@@ -27,7 +27,7 @@ export function messagesToItems(
           kind: "tool",
           name: call.name,
           summary: summarizeArgs(call.arguments),
-          ok: result !== undefined && !isToolError(result),
+          ...summarizeResult(call.name, result),
           depth: 0,
         });
       }

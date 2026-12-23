@@ -1,4 +1,11 @@
+import { stripVTControlCharacters } from "node:util";
 import { UI } from "../config";
+
+export type ToolResult = {
+  ok: boolean;
+  detail?: string | undefined;
+  status?: "Denied" | "Cancelled" | "Unfinished" | undefined;
+};
 
 // short one-line summary of a tool call's JSON arguments, for display
 export function summarizeArgs(raw: string): string {
@@ -8,9 +15,12 @@ export function summarizeArgs(raw: string): string {
       args.command ??
       args.path ??
       args.skillName ??
+      args.query ??
+      args.url ??
+      args.task ??
       Object.values(args)[0] ??
       "";
-    const text = String(main).replace(/\s+/g, " ");
+    const text = stripVTControlCharacters(String(main)).replace(/\s+/g, " ");
     const max = UI.toolSummaryChars;
     return text.length > max ? text.slice(0, max - 3) + "..." : text;
   } catch {
@@ -20,5 +30,57 @@ export function summarizeArgs(raw: string): string {
 
 // failed tool calls, denied calls, and bash commands with a non-zero exit code
 export function isToolError(result: string): boolean {
-  return /^(Error|Not allowed)/.test(result) || /"exitCode":[1-9]/.test(result);
+  const data = resultObject(result);
+  return (
+    /^(Error|Not allowed)/.test(result) ||
+    (typeof data?.exitCode === "number" && data.exitCode !== 0) ||
+    data?.isError === true ||
+    (typeof data?.stopReason === "string" && data.stopReason !== "stop")
+  );
+}
+
+function resultObject(result: string): Record<string, unknown> | undefined {
+  if (!result.startsWith("{")) return undefined;
+  try {
+    return JSON.parse(result);
+  } catch {
+    return undefined;
+  }
+}
+
+export function summarizeResult(name: string, result?: string): ToolResult {
+  if (result === undefined) return { ok: false, status: "Unfinished" };
+  if (result.startsWith("Not allowed")) return { ok: false, status: "Denied" };
+  if (result === "Error: cancelled by user")
+    return { ok: false, status: "Cancelled" };
+  if (result.startsWith("Error")) {
+    const detail = stripVTControlCharacters(result)
+      .split("\n")[0]!
+      .replace(/^Error:\s*(?:tool "[^"]+" failed:\s*)?/, "");
+    return { ok: false, detail: detail.slice(0, 160) };
+  }
+
+  const data = resultObject(result);
+  const ok = !isToolError(result);
+  if (name === "bash" && typeof data?.exitCode === "number") {
+    const detail = `exit ${data.exitCode}`;
+    return { ok, detail };
+  }
+  if (name === "read_file" && typeof data?.totalLines === "number") {
+    const count = data.totalLines;
+    return {
+      ok,
+      detail: `${count} ${count === 1 ? "line" : "lines"}${data.truncated ? " · partial read" : ""}`,
+    };
+  }
+  if (name === "web_search" && Array.isArray(data?.results)) {
+    const count = data.results.length;
+    return { ok, detail: `${count} ${count === 1 ? "result" : "results"}` };
+  }
+  if (name === "subagent" && typeof data?.stopReason === "string" && !ok) {
+    return data.stopReason === "interrupted"
+      ? { ok, status: "Cancelled" }
+      : { ok, detail: data.stopReason.replaceAll("_", " ") };
+  }
+  return { ok };
 }

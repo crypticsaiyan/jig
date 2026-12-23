@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
+import { useRef, useState } from "react";
+import { Box, useApp, useInput, useWindowSize } from "ink";
 import type { Item } from "./types";
 import type { SystemMessage } from "../provider";
 import type { CompleteStreamFunc } from "../provider/types";
-import { isToolError, summarizeArgs } from "./summarize";
+import type { CatalogModel } from "../provider/model";
+import { summarizeArgs, summarizeResult } from "./summarize";
 import { ItemView } from "./ItemView";
 import {
   optionsFor,
@@ -12,14 +13,38 @@ import {
 } from "./PermissionPrompt";
 import type { UserDecision, Asker, PermSession } from "../permission/types";
 import type { Session } from "../session";
+import {
+  createSession,
+  listSessions,
+  loadSession,
+  saveSession,
+} from "../session/store";
 import { messagesToItems } from "./history";
 import { UI } from "../config";
 import type { LoopConfig } from "../loop/types";
-import { StatusBar } from "./StatusBar";
+import { formatCost, formatTokens, StatusBar } from "./StatusBar";
 import type { Registry } from "../tool/types";
 import { runTurn } from "../loop/turn";
 import { redoTurn, undoTurn } from "../checkpoint/undo";
-import { liveLines, subtree, type LiveTool } from "./liveTools";
+import { subtree, type LiveTool } from "./liveTools";
+import { Activity } from "./Activity";
+import { Composer } from "./Composer";
+import { Transcript } from "./Transcript";
+import { useTerminalMouse } from "./mouse";
+import { Picker, type PickerOption } from "./Picker";
+
+type ModelRuntime = {
+  config: LoopConfig;
+  tools: Registry;
+  complete: CompleteStreamFunc;
+};
+type PickerKind = "model" | "resume";
+type PickerState = {
+  kind: PickerKind;
+  query: string;
+  options?: PickerOption[];
+  error?: string;
+};
 
 type Props = {
   systemPrompt: SystemMessage;
@@ -28,10 +53,75 @@ type Props = {
   tools: Registry;
   permissions: PermSession; // allowList grows as the user picks "allow always"
   complete: CompleteStreamFunc;
+  listModels: () => Promise<CatalogModel[]>;
+  modelRuntime: (id: string) => Promise<ModelRuntime>;
   checkpoints: boolean; // git available: snapshot each turn for /undo
+  fullscreen?: boolean;
 };
 
 let nextId = 1;
+
+function promptHistory(session: Session): string[] {
+  return (session.state?.messages ?? []).flatMap((message) =>
+    message.type === "user" ? [message.content] : [],
+  );
+}
+
+function modelPrice(model: CatalogModel): string {
+  if (!model.pricing) return "";
+  const input = Number(model.pricing.prompt) * 1_000_000;
+  const output = Number(model.pricing.completion) * 1_000_000;
+  if (![input, output].every((price) => Number.isFinite(price) && price >= 0))
+    return "";
+  if (input === 0 && output === 0) return "Free";
+  const format = new Intl.NumberFormat(undefined, {
+    maximumSignificantDigits: 3,
+  });
+  return `$${format.format(input)}/$${format.format(output)} per 1M in/out`;
+}
+
+function modelOptions(
+  models: CatalogModel[],
+  config: LoopConfig,
+): PickerOption[] {
+  const active = config.loopModel;
+  const options = models
+    .filter(
+      (model) =>
+        model.id !== active && model.supported_parameters?.includes("tools"),
+    )
+    .map((model) => {
+      const context = model.context_length
+        ? `${formatTokens(model.context_length)} context`
+        : "";
+      return {
+        id: model.id,
+        title: model.id,
+        detail: [context, modelPrice(model)].filter(Boolean).join(" · "),
+        search: model.name ?? "",
+      };
+    });
+  options.sort((a, b) => a.id.localeCompare(b.id));
+  return [
+    {
+      id: active,
+      title: active,
+      detail: `Active · ${formatTokens(config.contextWindow)} context`,
+    },
+    ...options,
+  ];
+}
+
+function buildItems(
+  session: Session,
+  directory: string,
+  title: string,
+): Item[] {
+  return [
+    { id: 0, kind: "banner", directory, title },
+    ...messagesToItems(session.state?.messages ?? [], () => nextId++),
+  ];
+}
 
 export function App({
   systemPrompt,
@@ -40,21 +130,31 @@ export function App({
   tools,
   permissions,
   complete,
+  listModels,
+  modelRuntime,
   checkpoints,
+  fullscreen = false,
 }: Props) {
   const { exit } = useApp();
-  const { stdout } = useStdout();
-  const [resizeKey, setResizeKey] = useState(0); // new key remounts <Static>, reprinting every item
-  const [items, setItems] = useState<Item[]>(() => [
-    { id: 0, kind: "banner" },
-    ...messagesToItems(session.state?.messages ?? [], () => nextId++),
-  ]); // static items
-  const [input, setInput] = useState("");
+  const { columns, rows } = useWindowSize();
+  useTerminalMouse(fullscreen);
+  const viewportHeight = Math.max(1, rows - 1); // Ink positions the cursor from the line after the frame.
+  const resumed = useRef(Boolean(session.title || session.name));
+  const [items, setItems] = useState(() =>
+    buildItems(session, permissions.projectRoot, session.name || session.title),
+  );
+  const [history, setHistory] = useState(() => promptHistory(session));
+  const [runtime, setRuntime] = useState({ config, tools, complete });
+  const runtimeRef = useRef(runtime);
+  const [picker, setPicker] = useState<PickerState>();
+  const pickerRef = useRef<PickerState | undefined>(undefined);
+  const [operation, setOperation] = useState<string>();
   const [liveText, setLiveText] = useState("");
   const [liveReasoning, setLiveReasoning] = useState("");
   const [liveTools, setLiveTools] = useState<LiveTool[]>([]); // running tools in start order; parallel calls get a line each
   const liveToolsRef = useRef<LiveTool[]>([]); // same list, read when a call finishes
   const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
   // spent since jig started (sub-agents included); not saved with the session
   const [spent, setSpent] = useState({
     costUsd: 0,
@@ -62,28 +162,16 @@ export function App({
     cachedTokens: 0,
   });
 
-  // finished items are printed once at the current width; after a resize, clear and reprint them
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onResize = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        stdout.write("\x1b[2J\x1b[3J\x1b[H"); // clear screen and scrollback, cursor home
-        setResizeKey((k) => k + 1);
-      }, UI.resizeDebounceMs);
-    };
-    stdout.on("resize", onResize);
-    return () => {
-      clearTimeout(timer);
-      stdout.off("resize", onResize);
-    };
-  }, [stdout]);
   const abortRef = useRef<AbortController | null>(null);
   const liveRef = useRef("");
   // parallel calls can need approval at the same time: show one prompt, queue the rest
-  const [asks, setAsks] = useState<AskRequest[]>([]);
+  const [approval, setApproval] = useState({
+    asks: [] as AskRequest[],
+    selected: 0,
+  });
+  const approvalRef = useRef(approval);
+  const { asks, selected } = approval;
   const ask = asks[0];
-  const [selected, setSelected] = useState(0);
   const sessionRef = useRef(session);
 
   function push(kind: "user" | "assistant" | "error" | "info", text: string) {
@@ -96,10 +184,124 @@ export function App({
     setLiveTools(next);
   }
 
+  function updateRunning(next: boolean) {
+    runningRef.current = next;
+    setRunning(next);
+  }
+
+  function updatePicker(next?: PickerState) {
+    pickerRef.current = next;
+    setPicker(next);
+  }
+
+  function updateRuntime(next: ModelRuntime) {
+    runtimeRef.current = next;
+    setRuntime(next);
+  }
+
+  function switchSession(next: Session, restoring: boolean) {
+    sessionRef.current = next;
+    resumed.current = restoring;
+    permissions.allowList = [];
+    setHistory(promptHistory(next));
+    setItems(
+      buildItems(
+        next,
+        permissions.projectRoot,
+        restoring ? next.name || next.title : "",
+      ),
+    );
+  }
+
+  async function perform(label: string, work: () => Promise<void>) {
+    setOperation(label);
+    updateRunning(true);
+    try {
+      await work();
+    } catch (error) {
+      push("error", error instanceof Error ? error.message : String(error));
+    } finally {
+      setOperation(undefined);
+      updateRunning(false);
+    }
+  }
+
+  async function openPicker(kind: PickerKind, query = "") {
+    const request = { kind, query };
+    updatePicker(request);
+    try {
+      const options =
+        kind === "model"
+          ? modelOptions(await listModels(), runtimeRef.current.config)
+          : (await listSessions()).map(
+              ({ id, name, title, model, updatedAt }) => ({
+                id,
+                title: name || title || "Untitled session",
+                detail: [
+                  id === sessionRef.current.id
+                    ? "Current"
+                    : new Date(Number(updatedAt)).toLocaleString(),
+                  model,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+                search: `${name ?? ""} ${title} ${model ?? ""}`,
+              }),
+            );
+      if (pickerRef.current === request) updatePicker({ ...request, options });
+    } catch (error) {
+      if (pickerRef.current !== request) return;
+      updatePicker({
+        ...request,
+        error:
+          kind === "model"
+            ? "Couldn’t load the catalog. Press Esc to use /model <id>."
+            : `Couldn’t list sessions: ${String(error)}`,
+      });
+    }
+  }
+
+  function selectModel(id: string) {
+    if (runtimeRef.current.config.loopModel === id) return;
+    return perform("Switching model…", async () => {
+      const nextRuntime = await modelRuntime(id);
+      const nextSession = {
+        ...sessionRef.current,
+        model: id,
+        updatedAt: Date.now().toString(),
+      };
+      if (nextSession.state || nextSession.name) await saveSession(nextSession);
+      sessionRef.current = nextSession;
+      updateRuntime(nextRuntime);
+      push(
+        "info",
+        `Model set to ${id} · ${formatTokens(nextRuntime.config.contextWindow)} context`,
+      );
+    });
+  }
+
+  function selectSession(id: string) {
+    if (sessionRef.current.id === id) return;
+    return perform("Loading session…", async () => {
+      const next = await loadSession(id);
+      if (!next) throw new Error("Session could not be loaded");
+      if (next.model && next.model !== runtimeRef.current.config.loopModel) {
+        updateRuntime(await modelRuntime(next.model));
+      }
+      switchSession(next, true);
+    });
+  }
+
+  function updateApproval(asks: AskRequest[], selected: number) {
+    const next = { asks, selected };
+    approvalRef.current = next;
+    setApproval(next);
+  }
+
   // sub-agent calls stay live; a top-level call prints with its tree
-  function finishTool(id: string, ok: boolean, parentId?: string) {
+  function finishTool(id: string, result: string, parentId?: string) {
     const tools = liveToolsRef.current.map((t) =>
-      t.id === id ? { ...t, ok } : t,
+      t.id === id ? { ...t, ...summarizeResult(t.name, result) } : t,
     );
     if (parentId) {
       updateLiveTools(tools);
@@ -107,14 +309,16 @@ export function App({
     }
     const done = subtree(tools, id);
     updateLiveTools(tools.filter((t) => !done.includes(t)));
-    const lines = done.map((t): Item => ({
-      id: nextId++,
-      kind: "tool",
-      name: t.name,
-      summary: t.summary,
-      ok: t.ok ?? false,
-      depth: t.depth,
-    }));
+    const lines = done.map(
+      ({ name, summary, depth, ok, detail, status }): Item => ({
+        id: nextId++,
+        kind: "tool",
+        name,
+        summary,
+        depth,
+        ...(ok === undefined ? summarizeResult(name) : { ok, detail, status }),
+      }),
+    );
     setItems((prev) => [...prev, ...lines]);
   }
 
@@ -127,30 +331,33 @@ export function App({
 
   const asker: Asker = (key, decision) =>
     new Promise<UserDecision>((resolve) => {
-      setAsks((prev) => [...prev, { key, decision, resolve }]);
+      if (abortRef.current?.signal.aborted) {
+        resolve("deny");
+        return;
+      }
+      const { asks, selected } = approvalRef.current;
+      updateApproval([...asks, { key, decision, resolve }], selected);
     });
 
   function answer(decision: UserDecision) {
-    ask?.resolve(decision);
-    setAsks((prev) => prev.slice(1));
-    setSelected(0); // the next prompt starts at the top
+    const [current, ...rest] = approvalRef.current.asks;
+    current?.resolve(decision);
+    updateApproval(rest, 0); // the next prompt starts at the top
   }
 
   // every waiting call gets "deny", so none is left hanging
   function denyAll() {
-    for (const waiting of asks) waiting.resolve("deny");
-    setAsks([]);
-    setSelected(0);
+    for (const waiting of approvalRef.current.asks) waiting.resolve("deny");
+    updateApproval([], 0);
   }
 
   // /undo and /redo: files and conversation together
   async function rewind(command: "/undo" | "/redo") {
-    setInput("");
     if (!checkpoints) {
       push("error", "undo needs git installed");
       return;
     }
-    setRunning(true);
+    updateRunning(true);
     try {
       const before = sessionRef.current;
       const result =
@@ -162,44 +369,134 @@ export function App({
         return;
       }
       sessionRef.current = result.session;
+      setItems(
+        buildItems(
+          result.session,
+          permissions.projectRoot,
+          resumed.current ? result.session.name || result.session.title : "",
+        ),
+      );
       const files = result.files.length
-        ? `files restored: ${result.files.join(", ")}`
-        : "no files changed";
+        ? `Restored ${result.files.length} ${result.files.length === 1 ? "file" : "files"}\n${result.files.map((file) => `  ${file}`).join("\n")}`
+        : "No files changed";
       if (command === "/undo") {
         // the undone turn starts right after the restored history
         const from = result.session.state?.messages.length ?? 0;
         const asked = before.state?.messages[from]?.content ?? "";
         push(
           "info",
-          `undid the turn "${asked.slice(0, UI.titleMaxChars)}"; ${files}`,
+          `Undid ${asked ? `“${asked.replace(/\s+/g, " ").slice(0, UI.titleMaxChars)}”` : "the last turn"}\n${files}`,
         );
       } else {
-        push("info", `redid the last undone turn; ${files}`);
+        push("info", `Redid the last undone turn\n${files}`);
       }
     } catch (e) {
       push("error", e instanceof Error ? e.message : String(e));
     } finally {
-      setRunning(false);
+      updateRunning(false);
     }
   }
 
+  const lastPromptTokens = sessionRef.current.state?.lastPromptTokens ?? 0;
+  const contextPercent = Math.round(
+    (lastPromptTokens / runtime.config.contextWindow) * 100,
+  );
+  const cacheRate = spent.promptTokens
+    ? spent.cachedTokens / spent.promptTokens
+    : 0;
+
   async function submit(text: string) {
+    const [command, ...args] = text.split(/\s+/);
+    const argument = args.join(" ");
+    if (command === "/resume") return openPicker("resume", argument);
+    if (command === "/model") {
+      if (!argument) return openPicker("model");
+      if (!/^[\w@.-]+\/[\w@.+:-]+$/.test(argument)) {
+        push("error", "Enter an OpenRouter model ID as /model provider/model");
+        return;
+      }
+      return selectModel(argument);
+    }
+    if (text === "/new") {
+      switchSession(
+        { ...createSession(""), model: runtimeRef.current.config.loopModel },
+        false,
+      );
+      return;
+    }
+    if (command === "/rename") {
+      if (!argument) {
+        push("info", "Usage  /rename <session name>");
+        return;
+      }
+      return perform("Renaming session…", async () => {
+        const next = {
+          ...sessionRef.current,
+          name: argument,
+          model: runtimeRef.current.config.loopModel,
+          updatedAt: Date.now().toString(),
+        };
+        await saveSession(next);
+        sessionRef.current = next;
+        push("info", `Renamed session to ${argument}`);
+      });
+    }
     if (text === "/undo" || text === "/redo") return rewind(text);
+    if (text === "/exit") return exit(fullscreen ? items : undefined);
+    if (text === "/help") {
+      push(
+        "info",
+        [
+          "/resume  Search project sessions · /new  Start a fresh chat",
+          "/model [provider/model]  Select a model · /rename <name>  Name this chat",
+          "Enter  Send a prompt or run the selected command",
+          "Ctrl+J / Alt+Enter / Shift+Enter  Insert a newline",
+          "↑↓  Move between lines, recall prompts at the edge, or select a command",
+          "Ctrl+P / Ctrl+N  Recall previous or next prompt",
+          "←→ / Home / End  Move within the draft",
+          "Ctrl+B / Ctrl+F  Move one character · Ctrl+D  Delete the next character",
+          "Ctrl+←/→ / Alt+←/→ / Alt+B/F  Move by word",
+          "Ctrl+Backspace / Alt+Backspace / Ctrl+W  Delete the previous word",
+          "Ctrl+Delete / Alt+D  Delete the next word",
+          "Ctrl+U / Ctrl+K  Delete to the start or end of the line",
+          "Tab  Complete a command",
+          "Mouse wheel / PgUp / PgDn  Scroll the transcript",
+          "Drag the right scrollbar to jump through the transcript",
+          "Click a prompt position to place the cursor or a menu item to select it",
+          "Ctrl+Home / Ctrl+End  Jump to the start or latest messages",
+          "Esc  Interrupt a turn, dismiss commands, or deny an approval",
+          "Ctrl+C  Cancel the active turn or exit when idle",
+        ].join("\n"),
+      );
+      return;
+    }
+    if (text === "/status") {
+      const current = sessionRef.current;
+      push(
+        "info",
+        [
+          `Session  ${(current.name || current.title).replace(/\s+/g, " ") || "New session"}`,
+          `Model    ${runtime.config.loopModel}`,
+          `Context  ${formatTokens(lastPromptTokens)} / ${formatTokens(runtime.config.contextWindow)} (${contextPercent}%)`,
+          `Cost     ${formatCost(spent.costUsd)} this run · ${Math.round(cacheRate * 100)}% cached`,
+        ].join("\n"),
+      );
+      return;
+    }
     // submits the user query to runTurn
     const controller = new AbortController();
     abortRef.current = controller;
     push("user", text);
-    setInput("");
     liveRef.current = "";
     setLiveText("");
     setLiveReasoning("");
-    setRunning(true);
+    updateRunning(true);
 
     try {
       const { result, budget, saveError, checkpointError } = await runTurn(
         text,
         sessionRef.current,
-        { complete, systemPrompt, config, tools, permissions, checkpoints },
+        { ...runtimeRef.current, systemPrompt, permissions, checkpoints },
         {
           asker,
           signal: controller.signal,
@@ -208,7 +505,8 @@ export function App({
               liveRef.current += c;
               setLiveText(liveRef.current);
             },
-            onReasoning: (c) => setLiveReasoning((p) => p + c),
+            onReasoning: (c) =>
+              setLiveReasoning((p) => (p + c).slice(-UI.reasoningTailChars)),
             onToolStart: (call, depth, parentId) => {
               if (depth === 0) {
                 flushText();
@@ -224,7 +522,7 @@ export function App({
               updateLiveTools([...liveToolsRef.current, tool]);
             },
             onToolResult: (call, result, _depth, parentId) => {
-              finishTool(call.toolCallId, !isToolError(result), parentId);
+              finishTool(call.toolCallId, result, parentId);
             },
           },
         },
@@ -244,29 +542,36 @@ export function App({
         push("error", `stopped: ${result.stopReason}`);
       }
     } catch (e) {
+      flushText();
       push("error", e instanceof Error ? e.message : String(e));
     } finally {
       setLiveText("");
       setLiveReasoning("");
       updateLiveTools([]); // drop lines left by an interrupted sub-agent
-      setRunning(false);
+      if (approvalRef.current.asks.length) denyAll();
+      updateRunning(false);
       abortRef.current = null;
     }
   }
 
   useInput((char, key) => {
-    if (ask) {
-      const options = optionsFor(ask.key, ask.decision);
+    if (key.eventType === "release") return;
+    if (picker || pickerRef.current) return;
+    const { asks, selected } = approvalRef.current;
+    const current = asks[0];
+    if (current) {
       if (key.ctrl && char === "c") {
         denyAll(); // free the awaiting promises first
         abortRef.current?.abort();
         return;
       }
+      if (current !== ask) return;
+      const options = optionsFor(current.key, current.decision);
       if (key.upArrow) {
-        setSelected((s) => (s - 1 + options.length) % options.length);
+        updateApproval(asks, (selected - 1 + options.length) % options.length);
       } else if (key.downArrow) {
-        setSelected((s) => (s + 1) % options.length);
-      } else if (key.return) {
+        updateApproval(asks, (selected + 1) % options.length);
+      } else if (key.return && !key.meta && !key.shift && !key.ctrl) {
         const chosen = options[selected];
         if (chosen) answer(chosen.value);
       } else if (key.escape) {
@@ -276,105 +581,114 @@ export function App({
     }
 
     if (key.ctrl && char === "c") {
-      if (running) abortRef.current?.abort();
-      else exit();
+      if (runningRef.current) abortRef.current?.abort();
+      else exit(fullscreen ? items : undefined);
       return;
     }
-    if (running) return;
-    if (key.return) {
-      const text = input.trim();
-      if (text) void submit(text);
-      return;
-    }
-    if (key.backspace || key.delete) {
-      setInput((prev) => prev.slice(0, -1));
-      return;
-    }
-    if (key.ctrl || key.meta) return;
-    if (char) setInput((prev) => prev + char);
+    if (key.escape) abortRef.current?.abort();
   });
 
-  const lastPromptTokens = sessionRef.current.state?.lastPromptTokens ?? 0;
-  const contextPercent = Math.round(
-    (lastPromptTokens / config.contextWindow) * 100,
-  );
-  const status = ask ? "waiting for permission" : running ? "running" : "idle";
-
   return (
-    <>
-      <Static key={resizeKey} items={items}>
-        {(item) => (
-          // Static lays items out without a width limit, so give each one the terminal width
-          <Box key={item.id} width={stdout.columns || 80}>
-            <ItemView item={item} />
-          </Box>
+    <Box
+      flexDirection="column"
+      {...(fullscreen
+        ? { height: viewportHeight, overflow: "hidden" as const }
+        : {})}
+    >
+      <Transcript
+        items={items}
+        width={columns}
+        fullscreen={fullscreen}
+        approval={ask}
+        running={running}
+        streaming={Boolean(liveText.trim())}
+        pickerOpen={Boolean(picker)}
+      >
+        {running && abortRef.current && (
+          <Activity
+            text={liveText}
+            reasoning={liveReasoning}
+            tools={liveTools}
+            waiting={Boolean(ask)}
+            width={columns}
+            height={rows}
+          />
         )}
-      </Static>
-
-      {running && (
-        <Box flexDirection="column">
-          {liveReasoning ? (
-            <Text dimColor>{liveReasoning.slice(-UI.reasoningTailChars)}</Text>
-          ) : null}
-          {liveText ? <Text>{liveText}</Text> : null}
-          {liveLines(liveTools, UI.liveDoneChildren).map((line) =>
-            line.kind === "more" ? (
-              <Text key={`more-${line.depth}-${line.count}`} dimColor>
-                {"  ".repeat(line.depth + 1)}... {line.count} more done
-              </Text>
-            ) : line.tool.ok === undefined ? (
-              <Text key={line.tool.id} dimColor>
-                {"  ".repeat(line.tool.depth + 1)}running {line.tool.name}{" "}
-                {line.tool.summary}...
-              </Text>
-            ) : (
-              <ItemView
-                key={line.tool.id}
-                item={{
-                  id: 0,
-                  kind: "tool",
-                  name: line.tool.name,
-                  summary: line.tool.summary,
-                  ok: line.tool.ok,
-                  depth: line.tool.depth,
-                }}
-              />
-            ),
-          )}
-          {!liveText && !liveReasoning && liveTools.length === 0 ? (
-            <Text dimColor>thinking... (ctrl-c to stop)</Text>
-          ) : null}
-        </Box>
+        {running && !abortRef.current && (
+          <ItemView
+            item={{
+              id: 0,
+              kind: "info",
+              text: operation ?? "Restoring checkpoint…",
+            }}
+            width={columns}
+          />
+        )}
+        {ask && (
+          <PermissionPrompt
+            request={ask}
+            selected={selected}
+            waiting={asks.length - 1}
+            {...(fullscreen
+              ? {
+                  onSelect: (index: number) => {
+                    const current = approvalRef.current;
+                    if (current.asks[0] === ask)
+                      updateApproval(current.asks, index);
+                  },
+                }
+              : {})}
+          />
+        )}
+      </Transcript>
+      <Composer
+        width={columns}
+        height={rows}
+        history={history}
+        busy={running}
+        blocked={Boolean(ask || picker)}
+        onSubmit={(text) => {
+          if (runningRef.current || pickerRef.current) return false;
+          void submit(text);
+          return true;
+        }}
+      />
+      {picker && (
+        <Picker
+          title={
+            picker.kind === "model" ? "Select a model" : "Resume a session"
+          }
+          initialQuery={picker.query}
+          options={picker.options}
+          error={picker.error}
+          width={columns}
+          height={rows}
+          onSelect={(id) => {
+            const current = pickerRef.current;
+            if (!current) return;
+            updatePicker();
+            void (current.kind === "model"
+              ? selectModel(id)
+              : selectSession(id));
+          }}
+          onClose={() => updatePicker()}
+        />
       )}
 
-      {ask && <PermissionPrompt request={ask} selected={selected} />}
-
-      <Box>
-        <Box flexShrink={0} marginRight={1}>
-          <Text color={running ? "gray" : "cyan"}>{">"}</Text>
-        </Box>
-        <Box flexGrow={1}>
-          <Text>
-            {input}
-            <Text inverse>{"\u00a0"}</Text>
-          </Text>
-        </Box>
-      </Box>
-
       <StatusBar
-        model={config.loopModel}
+        model={runtime.config.loopModel}
+        directory={permissions.projectRoot}
         contextTokens={lastPromptTokens}
-        contextWindow={config.contextWindow}
+        contextWindow={runtime.config.contextWindow}
         contextPercent={contextPercent}
-        warnAt={Math.round(config.pruneRatio * 100)}
-        dangerAt={Math.round(config.compactionRatio * 100)}
-        title={sessionRef.current.title}
-        status={status}
+        warnAt={Math.round(runtime.config.pruneRatio * 100)}
+        dangerAt={Math.round(runtime.config.compactionRatio * 100)}
+        width={columns}
+        running={running}
+        awaitingApproval={Boolean(ask)}
         costUsd={spent.costUsd}
-        cacheRate={
-          spent.promptTokens ? spent.cachedTokens / spent.promptTokens : 0
-        }
+        cacheRate={cacheRate}
       />
-    </>
+    </Box>
   );
 }

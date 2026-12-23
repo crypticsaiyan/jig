@@ -1,5 +1,8 @@
-import { Box, Text } from "ink";
+import { useRef } from "react";
+import { Box, Text, useInput, type DOMElement } from "ink";
 import type { AskDecision, PermKey, UserDecision } from "../permission/types";
+import { failure, warning } from "./theme";
+import { mouseTarget, parseMouse } from "./mouse";
 
 export type AskRequest = {
   key: PermKey;
@@ -59,39 +62,62 @@ export function optionsFor(key: PermKey, decision: AskDecision): Option[] {
 export function PermissionPrompt({
   request,
   selected,
+  waiting,
+  onSelect,
 }: {
   request: AskRequest;
   selected: number;
+  waiting: number;
+  onSelect?: (index: number) => void;
 }) {
   const risky = request.decision === "always-ask";
   const options = optionsFor(request.key, request.decision);
+  const color = risky ? failure : warning;
+  const rows = useRef(new Map<UserDecision, DOMElement>());
+  useInput(
+    (char) => {
+      const mouse = parseMouse(char);
+      if (!mouse || mouse.action !== "press" || mouse.button !== 0) return;
+      const index = options.findIndex(({ value }) =>
+        mouseTarget(rows.current.get(value), mouse),
+      );
+      if (index >= 0) onSelect?.(index);
+    },
+    { isActive: Boolean(onSelect) },
+  );
   return (
     <Box
       flexDirection="column"
       borderStyle="round"
-      borderColor={risky ? "red" : "yellow"}
+      borderDimColor
       paddingX={1}
+      marginTop={1}
     >
-      <Text bold color={risky ? "red" : "yellow"}>
-        {risky
-          ? "Risky action, needs approval every time"
-          : "Permission needed"}
+      <Text bold color={color}>
+        {risky ? "Approval required every time" : "Permission required"}
+        {waiting > 0 && ` · ${waiting} queued`}
       </Text>
       <Text>
-        {LABELS[request.key.kind]}
+        <Text bold>{LABELS[request.key.kind]}</Text>
         {request.key.value}
       </Text>
-      {options.map((o, i) => (
-        <Text
-          key={o.value}
-          bold={i === selected}
-          color={i === selected ? "cyan" : "gray"}
-        >
-          {i === selected ? "> " : "  "}
-          {o.label}
-        </Text>
-      ))}
-      <Text dimColor>up/down to move, enter to choose, esc to deny</Text>
+      <Box flexDirection="column" marginTop={1}>
+        {options.map((o, i) => (
+          <Box
+            key={o.value}
+            ref={(row) => {
+              if (row) rows.current.set(o.value, row);
+              else rows.current.delete(o.value);
+            }}
+          >
+            <Text bold={i === selected}>
+              <Text color={color}>{i === selected ? "› " : "  "}</Text>
+              <Text inverse={i === selected}>{o.label}</Text>
+            </Text>
+          </Box>
+        ))}
+      </Box>
+      <Text dimColor>↑↓ select · Enter confirm · Esc deny</Text>
     </Box>
   );
 }
