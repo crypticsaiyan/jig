@@ -1,7 +1,9 @@
 import { useRef } from "react";
-import { Box, Text, useInput, type DOMElement } from "ink";
+import { Box, useInput, type DOMElement } from "ink";
 import type { AskDecision, PermKey, UserDecision } from "../permission/types";
-import { failure, warning } from "./theme";
+import { MiniMascot, useMascotFits } from "./Mascot";
+import { borderStyle, rowStyle, useTheme } from "./theme";
+import { TranscriptText as Text } from "./TranscriptText";
 import { mouseTarget, parseMouse } from "./mouse";
 
 export type AskRequest = {
@@ -63,16 +65,20 @@ export function PermissionPrompt({
   request,
   selected,
   waiting,
+  width,
   onSelect,
 }: {
   request: AskRequest;
   selected: number;
   waiting: number;
+  width: number;
   onSelect?: (index: number) => void;
 }) {
+  const theme = useTheme();
+  const fits = useMascotFits(width);
   const risky = request.decision === "always-ask";
   const options = optionsFor(request.key, request.decision);
-  const color = risky ? failure : warning;
+  const color = risky ? theme.failure : theme.warning;
   const rows = useRef(new Map<UserDecision, DOMElement>());
   useInput(
     (char) => {
@@ -89,22 +95,29 @@ export function PermissionPrompt({
     <Box
       flexDirection="column"
       borderStyle="round"
-      borderDimColor
-      paddingX={1}
+      {...borderStyle(theme)}
+      paddingX={2}
+      paddingY={1}
       marginTop={1}
     >
-      <Text bold color={color}>
-        {risky ? "Approval required every time" : "Permission required"}
-        {waiting > 0 && ` · ${waiting} queued`}
-      </Text>
-      <Text>
-        <Text bold>{LABELS[request.key.kind]}</Text>
-        {request.key.value}
-      </Text>
+      <Box gap={2}>
+        {fits && <MiniMascot mood="alert" color={color} />}
+        <Box flexDirection="column" flexGrow={1} minWidth={0}>
+          <Text bold color={color}>
+            {risky ? "Approval required every time" : "Permission required"}
+            {waiting > 0 && ` · ${waiting} queued`}
+          </Text>
+          <Text>
+            <Text bold>{LABELS[request.key.kind]}</Text>
+            {request.key.value}
+          </Text>
+        </Box>
+      </Box>
       <Box flexDirection="column" marginTop={1}>
         {options.map((o, i) => (
           <Box
             key={o.value}
+            {...rowStyle(theme, i === selected)}
             ref={(row) => {
               if (row) rows.current.set(o.value, row);
               else rows.current.delete(o.value);
@@ -112,7 +125,7 @@ export function PermissionPrompt({
           >
             <Text bold={i === selected}>
               <Text color={color}>{i === selected ? "› " : "  "}</Text>
-              <Text inverse={i === selected}>{o.label}</Text>
+              <Text inverse={!theme.paint && i === selected}>{o.label}</Text>
             </Text>
           </Box>
         ))}

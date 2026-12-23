@@ -58,6 +58,7 @@ export const PATHS = {
   projectMcp: `${JIG_DIR}/mcp.json`,
   globalMcp: join(GLOBAL_DIR, "mcp.json"),
   globalConfigDir: GLOBAL_DIR,
+  settings: join(GLOBAL_DIR, "settings.json"),
   projectAgentsMd: join(process.cwd(), "AGENTS.md"),
   globalAgentsMd: join(GLOBAL_DIR, "AGENTS.md"),
 };

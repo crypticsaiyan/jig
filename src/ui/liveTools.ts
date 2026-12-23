@@ -33,6 +33,7 @@ export function subtree(tools: LiveTool[], id: string): LiveTool[] {
 export function liveLines(
   tools: LiveTool[],
   keepDone: number,
+  isOpen: (id: string) => boolean = () => true,
   parentId?: string,
 ): LiveLine[] {
   const children = tools.filter((t) => t.parentId === parentId);
@@ -49,7 +50,8 @@ export function liveLines(
     });
   for (const t of children) {
     if (parentId && hidden.has(t.id)) continue;
-    lines.push({ kind: "tool", tool: t }, ...liveLines(tools, keepDone, t.id));
+    lines.push({ kind: "tool", tool: t });
+    if (isOpen(t.id)) lines.push(...liveLines(tools, keepDone, isOpen, t.id));
   }
   return lines;
 }

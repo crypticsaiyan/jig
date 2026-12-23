@@ -1,6 +1,6 @@
 import { Box } from "ink";
 import { lexer, type MarkedToken, type Token, type Tokens } from "marked";
-import { accent } from "./theme";
+import { borderStyle, useTheme } from "./theme";
 import { TranscriptText as Text } from "./TranscriptText";
 
 // inline tokens (inside a paragraph, heading, list item) become nested <Text>
@@ -15,6 +15,7 @@ function Inline({ tokens }: { tokens: Token[] }) {
 }
 
 function InlineToken({ token }: { token: MarkedToken }) {
+  const { accent, code } = useTheme();
   switch (token.type) {
     case "strong":
       return (
@@ -35,7 +36,7 @@ function InlineToken({ token }: { token: MarkedToken }) {
         </Text>
       );
     case "codespan":
-      return <Text color={accent}>{token.text}</Text>;
+      return <Text color={code}>{token.text}</Text>;
     case "link":
       return (
         <Text>
@@ -130,6 +131,8 @@ function pad(
 
 // box-drawn grid
 function Table({ token, width }: { token: Tokens.Table; width: number }) {
+  const { paint } = useTheme();
+  const grid = paint ? { color: paint.border } : {};
   const rows = [token.header, ...token.rows];
   const widths = token.header.map((_, col) =>
     Math.max(
@@ -170,7 +173,7 @@ function Table({ token, width }: { token: Tokens.Table; width: number }) {
 
   const line = (row: Tokens.TableCell[], header: boolean) => (
     <Text>
-      {"│"}
+      <Text {...grid}>│</Text>
       {row.map((cell, c) => {
         const align = header ? "center" : (token.align[c] ?? null);
         const [before, after] = pad(
@@ -182,7 +185,8 @@ function Table({ token, width }: { token: Tokens.Table; width: number }) {
           <Text key={c}>
             {" " + before}
             <Inline tokens={cell.tokens} />
-            {after + " │"}
+            {after + " "}
+            <Text {...grid}>│</Text>
           </Text>
         );
       })}
@@ -191,11 +195,11 @@ function Table({ token, width }: { token: Tokens.Table; width: number }) {
 
   return (
     <Box flexDirection="column">
-      <Text>{rule("┌", "┬", "┐")}</Text>
+      <Text {...grid}>{rule("┌", "┬", "┐")}</Text>
       {rows.map((row, r) => (
         <Box key={r} flexDirection="column">
           {line(row, r === 0)}
-          <Text>
+          <Text {...grid}>
             {r === rows.length - 1 ? rule("└", "┴", "┘") : rule("├", "┼", "┤")}
           </Text>
         </Box>
@@ -205,10 +209,11 @@ function Table({ token, width }: { token: Tokens.Table; width: number }) {
 }
 
 function Block({ token, width }: { token: MarkedToken; width: number }) {
+  const theme = useTheme();
   switch (token.type) {
     case "heading":
       return (
-        <Text bold underline={token.depth === 1}>
+        <Text bold color={theme.accent} underline={token.depth === 1}>
           <Inline tokens={token.tokens} />
         </Text>
       );
@@ -233,7 +238,7 @@ function Block({ token, width }: { token: MarkedToken; width: number }) {
         <Box
           flexDirection="column"
           borderStyle="round"
-          borderDimColor
+          {...borderStyle(theme)}
           paddingX={1}
         >
           {token.lang ? <Text dimColor>{token.lang}</Text> : null}
@@ -245,7 +250,7 @@ function Block({ token, width }: { token: MarkedToken; width: number }) {
         <Box
           flexDirection="column"
           borderStyle="single"
-          borderDimColor
+          {...borderStyle(theme)}
           borderTop={false}
           borderRight={false}
           borderBottom={false}

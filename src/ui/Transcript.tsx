@@ -1,19 +1,27 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { stripVTControlCharacters } from "node:util";
 import {
   Box,
-  Text,
   measureElement,
   renderToString,
   useBoxMetrics,
   useInput,
   type DOMElement,
 } from "ink";
+import { useKeepCursor } from "./cursor";
+import { Expanded } from "./expanded";
 import { ItemView } from "./ItemView";
 import { mouseTarget, parseMouse } from "./mouse";
-import { accent } from "./theme";
+import { useTheme } from "./theme";
 import type { Item } from "./types";
-import { Dimmed } from "./TranscriptText";
+import { Dimmed, TranscriptText as Text } from "./TranscriptText";
 import { selectedRows, type Cell } from "./selection";
 
 type Selection = {
@@ -22,6 +30,17 @@ type Selection = {
   end: Cell;
   offset: number;
 };
+
+function callsUnder(items: readonly Item[], index: number) {
+  const parent = items[index]!;
+  if (parent.kind !== "tool" || parent.name !== "subagent") return 0;
+  let end = index + 1;
+  for (; end < items.length; end++) {
+    const item = items[end]!;
+    if (item.kind !== "tool" || item.depth <= parent.depth) break;
+  }
+  return end - index - 1;
+}
 
 export const TranscriptItems = memo(function TranscriptItems({
   items,
@@ -39,7 +58,18 @@ export const TranscriptItems = memo(function TranscriptItems({
   const latestPrompt = items.findLastIndex((item) => item.kind === "user");
   const latestReply = items.findLastIndex((item) => item.kind === "assistant");
 
+  const { isOpen } = useContext(Expanded);
+  let closedDepth = Infinity;
+
   return items.map((item, index) => {
+    // a sub-agent's calls follow it, one level deeper
+    if (item.kind !== "tool") closedDepth = Infinity;
+    else if (item.depth > closedDepth) return null;
+    else
+      closedDepth =
+        item.name === "subagent" && !isOpen(item.callId ?? String(item.id))
+          ? item.depth
+          : Infinity;
     const dimmed =
       emphasis === "approval" ||
       (emphasis === "latest" &&
@@ -52,7 +82,7 @@ export const TranscriptItems = memo(function TranscriptItems({
 
     return (
       <Dimmed.Provider key={item.id} value={dimmed}>
-        <ItemView item={item} width={width} />
+        <ItemView item={item} width={width} calls={callsUnder(items, index)} />
       </Dimmed.Provider>
     );
   });
@@ -66,6 +96,7 @@ export function Transcript({
   running,
   streaming,
   pickerOpen,
+  previewing,
   mouseEnabled,
   onCopy,
   children,
@@ -77,16 +108,20 @@ export function Transcript({
   running: boolean;
   streaming: boolean;
   pickerOpen: boolean;
+  previewing: boolean; // theme picker: show the transcript undimmed
   mouseEnabled: boolean;
   onCopy: (text: string) => void;
   children: ReactNode;
 }) {
+  useKeepCursor();
+  const { accent } = useTheme();
   const viewport = useRef<DOMElement>(null);
   const content = useRef<DOMElement>(null);
   const scrollbar = useRef<DOMElement>(null);
   const dragOffset = useRef<number | undefined>(undefined);
   const selectionAnchor = useRef<Cell | undefined>(undefined);
   const selectionRef = useRef<Selection | undefined>(undefined);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selection, setSelection] = useState<Selection>();
   const { height } = useBoxMetrics(viewport);
   const { height: contentHeight } = useBoxMetrics(content);
@@ -101,15 +136,27 @@ export function Transcript({
   const thumbTop = bottom > 0 ? Math.round((offset / bottom) * track) : 0;
   const lastPrompt = items.findLast((item) => item.kind === "user")?.id;
   const contentWidth = Math.max(1, width - 1);
+  const expansion = {
+    isOpen: (id: string) => expanded.has(id),
+    toggle: (id: string) => {
+      setExpanded((previous) => {
+        const next = new Set(previous);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+      // keep the clicked line in place, unless following live output
+      if (!running) setPosition(offset);
+    },
+  };
   const transcript = (
-    <>
+    <Expanded.Provider value={expansion}>
       <TranscriptItems
         items={items}
         width={contentWidth}
         emphasis={
           offset < bottom
             ? "none"
-            : approval || pickerOpen
+            : approval || (pickerOpen && !previewing)
               ? "approval"
               : "latest"
         }
@@ -117,7 +164,7 @@ export function Transcript({
         streaming={streaming}
       />
       {children}
-    </>
+    </Expanded.Provider>
   );
 
   useEffect(() => {

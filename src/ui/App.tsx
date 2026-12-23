@@ -20,7 +20,8 @@ import {
   saveSession,
 } from "../session/store";
 import { messagesToItems } from "./history";
-import { UI } from "../config";
+import { PATHS, UI } from "../config";
+import { saveSettings } from "../settings";
 import type { LoopConfig } from "../loop/types";
 import { formatCost, formatTokens, StatusBar } from "./StatusBar";
 import type { Registry } from "../tool/types";
@@ -33,6 +34,14 @@ import { Composer } from "./Composer";
 import { Transcript } from "./Transcript";
 import { useTerminalMouse } from "./mouse";
 import { Picker, type PickerOption } from "./Picker";
+import {
+  findTheme,
+  systemTheme,
+  ThemeContext,
+  themes,
+  useTerminalColors,
+  type Theme,
+} from "./theme";
 import { copyText } from "./clipboard";
 
 type ModelRuntime = {
@@ -40,7 +49,7 @@ type ModelRuntime = {
   tools: Registry;
   complete: CompleteStreamFunc;
 };
-type PickerKind = "model" | "resume";
+type PickerKind = "model" | "resume" | "theme";
 type PickerState = {
   kind: PickerKind;
   query: string;
@@ -59,7 +68,22 @@ type Props = {
   modelRuntime: (id: string) => Promise<ModelRuntime>;
   checkpoints: boolean; // git available: snapshot each turn for /undo
   fullscreen?: boolean;
+  initialTheme?: Theme | undefined; // undefined: terminal can't show themes
 };
+
+const pickerTitles: Record<PickerKind, string> = {
+  model: "Select a model",
+  resume: "Resume a session",
+  theme: "Select a theme",
+};
+
+const detailWidth = Math.max(...themes.map(({ detail }) => detail.length));
+const themeOptions: PickerOption[] = themes.map((theme) => ({
+  id: theme.id,
+  title: theme.name,
+  detail: theme.detail.padEnd(detailWidth), // lines up the swatches
+  swatches: [theme.accent, theme.code, theme.success, theme.warning],
+}));
 
 let nextId = 1;
 
@@ -136,10 +160,15 @@ export function App({
   modelRuntime,
   checkpoints,
   fullscreen = false,
+  initialTheme,
 }: Props) {
   const { exit } = useApp();
   const { stdout } = useStdout();
   const { columns, rows } = useWindowSize();
+  const [savedTheme, setSavedTheme] = useState(initialTheme ?? systemTheme);
+  const [previewId, setPreviewId] = useState<string>();
+  const theme = findTheme(previewId) ?? savedTheme;
+  useTerminalColors(theme);
   const [selectionMode, setSelectionMode] = useState(false);
   const [copyNotice, setCopyNotice] = useState<{
     text: string;
@@ -241,6 +270,10 @@ export function App({
   }
 
   async function openPicker(kind: PickerKind, query = "") {
+    if (kind === "theme") {
+      updatePicker({ kind, query, options: themeOptions });
+      return;
+    }
     const request = { kind, query };
     updatePicker(request);
     try {
@@ -294,6 +327,19 @@ export function App({
     });
   }
 
+  async function selectTheme(next: Theme) {
+    setSavedTheme(next);
+    try {
+      await saveSettings(PATHS.settings, { theme: next.id });
+      push("info", `Theme set to ${next.name}`);
+    } catch (error) {
+      push(
+        "error",
+        `Theme set to ${next.name} for this run only: couldn’t save ${PATHS.settings}: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+  }
+
   function selectSession(id: string) {
     if (sessionRef.current.id === id) return;
     return perform("Loading session…", async () => {
@@ -324,8 +370,9 @@ export function App({
     const done = subtree(tools, id);
     updateLiveTools(tools.filter((t) => !done.includes(t)));
     const lines = done.map(
-      ({ name, summary, depth, ok, detail, status }): Item => ({
+      ({ id, name, summary, depth, ok, detail, status }): Item => ({
         id: nextId++,
+        callId: id,
         kind: "tool",
         name,
         summary,
@@ -447,6 +494,14 @@ export function App({
     const [command, ...args] = text.split(/\s+/);
     const argument = args.join(" ");
     if (command === "/resume") return openPicker("resume", argument);
+    if (command === "/theme") {
+      if (!initialTheme) {
+        push("info", "Themes need a full-screen terminal with 256 colors");
+        return;
+      }
+      const named = findTheme(argument.toLowerCase());
+      return named ? selectTheme(named) : openPicker("theme", argument);
+    }
     if (command === "/model") {
       if (!argument) return openPicker("model");
       if (!/^[\w@.-]+\/[\w@.+:-]+$/.test(argument)) {
@@ -514,6 +569,7 @@ export function App({
         [
           "/resume  Search project sessions · /new  Start a fresh chat",
           "/model [provider/model]  Select a model · /rename <name>  Name this chat",
+          "/theme [name]  Change the color theme",
           "/copy  Copy the latest assistant reply",
           "/doctor  Check jig's setup and show fixes",
           "Enter  Send a prompt or run the selected command",
@@ -529,6 +585,7 @@ export function App({
           "Tab  Complete a command",
           "Mouse wheel / PgUp / PgDn  Scroll the transcript",
           "Drag across transcript text and release to copy",
+          "Click a subagent to show or hide its work",
           "Ctrl+G  Toggle terminal-native selection",
           "Drag the right scrollbar to jump through the transcript",
           "Click a prompt position to place the cursor or a menu item to select it",
@@ -662,110 +719,125 @@ export function App({
   });
 
   return (
-    <Box
-      flexDirection="column"
-      {...(fullscreen
-        ? { height: viewportHeight, overflow: "hidden" as const }
-        : {})}
-    >
-      <Transcript
-        items={items}
-        width={columns}
-        fullscreen={fullscreen}
-        approval={ask}
-        running={running}
-        streaming={Boolean(liveText.trim())}
-        pickerOpen={Boolean(picker)}
-        mouseEnabled={!selectionMode}
-        onCopy={copySelection}
+    <ThemeContext.Provider value={theme}>
+      <Box
+        flexDirection="column"
+        // always set: Ink remounts the children when it comes and goes
+        backgroundColor={theme.paint?.background ?? "transparent"}
+        {...(fullscreen
+          ? { height: viewportHeight, overflow: "hidden" as const }
+          : {})}
       >
-        {running && abortRef.current && (
-          <Activity
-            text={liveText}
-            reasoning={liveReasoning}
-            tools={liveTools}
-            waiting={Boolean(ask)}
-            width={columns}
-            height={rows}
-          />
-        )}
-        {running && !abortRef.current && (
-          <ItemView
-            item={{
-              id: 0,
-              kind: "info",
-              text: operation ?? "Restoring checkpoint…",
-            }}
-            width={columns}
-          />
-        )}
-        {ask && (
-          <PermissionPrompt
-            request={ask}
-            selected={selected}
-            waiting={asks.length - 1}
-            {...(fullscreen
-              ? {
-                  onSelect: (index: number) => {
-                    const current = approvalRef.current;
-                    if (current.asks[0] === ask)
-                      updateApproval(current.asks, index);
-                  },
-                }
-              : {})}
-          />
-        )}
-      </Transcript>
-      <Composer
-        width={columns}
-        height={rows}
-        history={history}
-        busy={running}
-        blocked={Boolean(ask || picker)}
-        onSubmit={(text) => {
-          if (runningRef.current || pickerRef.current) return false;
-          void submit(text);
-          return true;
-        }}
-      />
-      {picker && (
-        <Picker
-          title={
-            picker.kind === "model" ? "Select a model" : "Resume a session"
-          }
-          initialQuery={picker.query}
-          options={picker.options}
-          error={picker.error}
+        <Transcript
+          items={items}
+          width={columns}
+          fullscreen={fullscreen}
+          approval={ask}
+          running={running}
+          streaming={Boolean(liveText.trim())}
+          pickerOpen={Boolean(picker)}
+          previewing={picker?.kind === "theme"}
+          mouseEnabled={!selectionMode}
+          onCopy={copySelection}
+        >
+          {running && abortRef.current && (
+            <Activity
+              text={liveText}
+              reasoning={liveReasoning}
+              tools={liveTools}
+              waiting={Boolean(ask)}
+              width={columns}
+              height={rows}
+            />
+          )}
+          {running && !abortRef.current && (
+            <ItemView
+              item={{
+                id: 0,
+                kind: "info",
+                text: operation ?? "Restoring checkpoint…",
+              }}
+              width={columns}
+            />
+          )}
+          {ask && (
+            <PermissionPrompt
+              request={ask}
+              selected={selected}
+              waiting={asks.length - 1}
+              width={columns}
+              {...(fullscreen
+                ? {
+                    onSelect: (index: number) => {
+                      const current = approvalRef.current;
+                      if (current.asks[0] === ask)
+                        updateApproval(current.asks, index);
+                    },
+                  }
+                : {})}
+            />
+          )}
+        </Transcript>
+        <Composer
           width={columns}
           height={rows}
-          onSelect={(id) => {
-            const current = pickerRef.current;
-            if (!current) return;
-            updatePicker();
-            void (current.kind === "model"
-              ? selectModel(id)
-              : selectSession(id));
+          history={history}
+          busy={running}
+          blocked={Boolean(ask || picker)}
+          onSubmit={(text) => {
+            if (runningRef.current || pickerRef.current) return false;
+            void submit(text);
+            return true;
           }}
-          onClose={() => updatePicker()}
         />
-      )}
+        {picker && (
+          <Picker
+            title={pickerTitles[picker.kind]}
+            initialQuery={picker.query}
+            initialId={picker.kind === "theme" ? savedTheme.id : undefined}
+            options={picker.options}
+            error={picker.error}
+            width={columns}
+            height={rows}
+            onSelect={(id) => {
+              const current = pickerRef.current;
+              if (!current) return;
+              updatePicker();
+              if (current.kind === "theme") {
+                setPreviewId(undefined);
+                const next = findTheme(id);
+                if (next) void selectTheme(next);
+                return;
+              }
+              void (current.kind === "model"
+                ? selectModel(id)
+                : selectSession(id));
+            }}
+            onHighlight={picker.kind === "theme" ? setPreviewId : undefined}
+            onClose={() => {
+              updatePicker();
+              setPreviewId(undefined);
+            }}
+          />
+        )}
 
-      <StatusBar
-        model={runtime.config.loopModel}
-        directory={permissions.projectRoot}
-        contextTokens={lastPromptTokens}
-        contextWindow={runtime.config.contextWindow}
-        contextPercent={contextPercent}
-        warnAt={Math.round(runtime.config.pruneRatio * 100)}
-        dangerAt={Math.round(runtime.config.compactionRatio * 100)}
-        width={columns}
-        running={running}
-        awaitingApproval={Boolean(ask)}
-        selectionMode={selectionMode}
-        copyNotice={copyNotice}
-        costUsd={spent.costUsd}
-        cacheRate={cacheRate}
-      />
-    </Box>
+        <StatusBar
+          model={runtime.config.loopModel}
+          directory={permissions.projectRoot}
+          contextTokens={lastPromptTokens}
+          contextWindow={runtime.config.contextWindow}
+          contextPercent={contextPercent}
+          warnAt={Math.round(runtime.config.pruneRatio * 100)}
+          dangerAt={Math.round(runtime.config.compactionRatio * 100)}
+          width={columns}
+          running={running}
+          awaitingApproval={Boolean(ask)}
+          selectionMode={selectionMode}
+          copyNotice={copyNotice}
+          costUsd={spent.costUsd}
+          cacheRate={cacheRate}
+        />
+      </Box>
+    </ThemeContext.Provider>
   );
 }

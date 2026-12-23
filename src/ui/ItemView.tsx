@@ -3,8 +3,10 @@ import { Box } from "ink";
 import { Banner } from "./Banner";
 import type { Item } from "./types";
 import type { ToolResult } from "./summarize";
+import { MiniMascot, useMascotFits } from "./Mascot";
+import { SubagentLine } from "./SubagentLine";
 import { Markdown } from "./Markdown";
-import { accent, failure, success, userBackground, warning } from "./theme";
+import { fade, userStyle, useTheme } from "./theme";
 import { Dimmed, TranscriptText as Text } from "./TranscriptText";
 
 const toolLabels = new Map([
@@ -29,12 +31,11 @@ function MarkedMessage({
   background?: string;
   children: ReactNode;
 }) {
-  const dimmed = useContext(Dimmed);
   return (
     <Box
       marginTop={1}
       paddingX={1}
-      {...(background && !dimmed ? { backgroundColor: background } : {})}
+      {...(background ? { backgroundColor: background } : {})}
     >
       <Box flexShrink={0} width={2}>
         <Text bold {...(color ? { color } : {})}>
@@ -53,20 +54,26 @@ export function AssistantReply({ children }: { children: ReactNode }) {
 }
 
 export function ToolLine({
+  id,
   name,
   summary,
   ok,
   depth,
   detail,
   status,
+  calls = 0,
   width,
 }: Partial<ToolResult> & {
+  id: string;
   name: string;
   summary: string;
   depth: number;
+  calls?: number; // made by this sub-agent
   width: number;
 }) {
   const dimmed = useContext(Dimmed);
+  const theme = useTheme();
+  const { accent, failure, success, warning, paint } = theme;
   const color = status
     ? warning
     : ok === undefined
@@ -88,57 +95,92 @@ export function ToolLine({
       borderTop={false}
       borderRight={false}
       borderBottom={false}
-      borderColor={color}
-      borderDimColor={dimmed}
+      borderColor={dimmed ? fade(theme, color) : color}
+      borderDimColor={dimmed && !paint}
+      {...(paint ? { borderBackgroundColor: paint.background } : {})}
       paddingX={1}
     >
-      <Box gap={1}>
-        <Box flexGrow={1} minWidth={0}>
-          <Text wrap="truncate-end" bold>
-            {toolName}
-          </Text>
-        </Box>
-        <Text color={color} bold>
-          {label}
-        </Text>
-      </Box>
-      {summary && <Text wrap="truncate-end">{summary}</Text>}
-      {detail && (
-        <Text dimColor wrap="truncate-end">
-          {detail}
-        </Text>
+      {name === "subagent" ? (
+        <SubagentLine
+          {...{ id, summary, ok, status, detail, calls, label, color }}
+          width={width - indent}
+        />
+      ) : (
+        <>
+          <Box gap={1}>
+            <Box flexGrow={1} minWidth={0}>
+              <Text wrap="truncate-end" bold>
+                {toolName}
+              </Text>
+            </Box>
+            <Text color={color} bold>
+              {label}
+            </Text>
+          </Box>
+          {summary && <Text wrap="truncate-end">{summary}</Text>}
+          {detail && (
+            <Text dimColor wrap="truncate-end">
+              {detail}
+            </Text>
+          )}
+        </>
       )}
     </Box>
   );
 }
 
-export function ItemView({ item, width }: { item: Item; width: number }) {
-  const dimmed = useContext(Dimmed);
+export function ItemView({
+  item,
+  width,
+  calls,
+}: {
+  item: Item;
+  width: number;
+  calls?: number;
+}) {
+  const theme = useTheme();
+  const { accent, failure } = theme;
+  const fits = useMascotFits(width);
   switch (item.kind) {
     case "banner":
       return (
         <Banner directory={item.directory} title={item.title} width={width} />
       );
-    case "user":
+    case "user": {
+      const user = userStyle(theme);
       return (
-        <MarkedMessage
-          marker="›"
-          color="cyanBright"
-          background={userBackground}
-        >
-          <Text {...(dimmed ? {} : { color: "whiteBright" })}>
-            {item.text.replaceAll("\t", "    ")}
-          </Text>
-        </MarkedMessage>
+        // prompts never fade: they mark where each turn starts
+        <Dimmed.Provider value={false}>
+          <MarkedMessage
+            marker="›"
+            color={user?.marker ?? accent}
+            {...(user ? { background: user.background } : {})}
+          >
+            <Text {...(user ? { color: user.text } : {})}>
+              {item.text.replaceAll("\t", "    ")}
+            </Text>
+          </MarkedMessage>
+        </Dimmed.Provider>
       );
+    }
     case "assistant":
       return (
         <AssistantReply>
           <Markdown text={item.text} width={Math.max(1, width - 4)} />
         </AssistantReply>
       );
-    case "info":
     case "error":
+      if (fits)
+        return (
+          <Box marginTop={1} paddingX={1} gap={1}>
+            <MiniMascot mood="oops" color={failure} />
+            <Box flexGrow={1} minWidth={0}>
+              <Text>{item.text}</Text>
+            </Box>
+          </Box>
+        );
+    // falls through
+    case "info":
       return (
         <MarkedMessage
           marker={item.kind === "error" ? "!" : "–"}
@@ -148,6 +190,13 @@ export function ItemView({ item, width }: { item: Item; width: number }) {
         </MarkedMessage>
       );
     case "tool":
-      return <ToolLine {...item} width={width} />;
+      return (
+        <ToolLine
+          {...item}
+          id={item.callId ?? String(item.id)}
+          {...(calls !== undefined && { calls })}
+          width={width}
+        />
+      );
   }
 }

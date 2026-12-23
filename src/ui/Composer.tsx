@@ -1,15 +1,15 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   Box,
-  Text,
   useBoxMetrics,
-  useCursor,
   useInput,
   usePaste,
   type DOMElement,
   type Key,
 } from "ink";
-import { accent } from "./theme";
+import { useInputCursor } from "./cursor";
+import { borderStyle, rowStyle, useTheme } from "./theme";
+import { TranscriptText as Text } from "./TranscriptText";
 import { mouseTarget, parseMouse } from "./mouse";
 
 const commands = [
@@ -17,6 +17,7 @@ const commands = [
   { name: "/copy", description: "Copy the latest reply" },
   { name: "/resume", description: "Search and resume a project session" },
   { name: "/model", description: "Choose an OpenRouter model" },
+  { name: "/theme", description: "Change the color theme" },
   { name: "/new", description: "Start a fresh session" },
   { name: "/rename", description: "Name this session with /rename <name>" },
   { name: "/status", description: "Show session and usage details" },
@@ -133,6 +134,7 @@ export function Composer({
   blocked: boolean;
   onSubmit: (text: string) => boolean;
 }) {
+  const theme = useTheme();
   const [editor, setEditor] = useState(() => createEditor(initialHistory));
   // Ink can deliver several key events before React renders again.
   const editorRef = useRef(editor);
@@ -158,13 +160,12 @@ export function Composer({
   const firstMatch = Math.max(0, selected - menuHeight + 1);
   const prompt = useRef<DOMElement>(null);
   const { hasMeasured, left, top } = useBoxMetrics(prompt);
-  const { setCursorPosition } = useCursor();
   const { rows, cursorRow, cursorColumn } = layoutDraft(draft, draftWidth);
   const firstRow = Math.max(
     0,
     Math.min(cursorRow - draftHeight + 1, rows.length - draftHeight),
   );
-  setCursorPosition(
+  useInputCursor(
     blocked || !hasMeasured
       ? undefined
       : {
@@ -322,6 +323,8 @@ export function Composer({
 
   useInput((char, key) => {
     if (blocked || key.eventType === "release") return;
+    // Ink leaks the terminal's reply to its kitty keyboard query as text
+    if (/^\[\?\d+u$/.test(char)) return;
     const mouse = parseMouse(char);
     if (mouse) {
       if (mouse.action !== "press" || mouse.button !== 0) return;
@@ -419,10 +422,10 @@ export function Composer({
         {...(framed ? { borderStyle: "single" as const } : {})}
         borderLeft={false}
         borderRight={false}
-        borderDimColor
+        {...borderStyle(theme)}
       >
         <Box width={prefixWidth} flexShrink={0}>
-          <Text color={accent} bold>
+          <Text color={theme.accent} bold>
             ›
           </Text>
         </Box>
@@ -447,17 +450,22 @@ export function Composer({
             .map(({ name, description }, offset) => {
               const index = firstMatch + offset;
               return (
-                <Box key={name}>
+                <Box key={name} {...rowStyle(theme, index === selected)}>
                   <Box width={11} flexShrink={0}>
                     <Text bold={index === selected}>
-                      <Text color={accent}>
+                      <Text color={theme.accent}>
                         {index === selected ? "› " : "  "}
                       </Text>
-                      <Text inverse={index === selected}>{name}</Text>
+                      <Text inverse={!theme.paint && index === selected}>
+                        {name}
+                      </Text>
                     </Text>
                   </Box>
                   {width >= 27 && (
-                    <Text dimColor wrap="truncate-end">
+                    <Text
+                      dimColor={!theme.paint || index !== selected}
+                      wrap="truncate-end"
+                    >
                       {description}
                     </Text>
                   )}

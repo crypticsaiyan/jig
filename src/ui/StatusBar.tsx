@@ -1,7 +1,8 @@
-import { Box, Text } from "ink";
+import { Box } from "ink";
 import { basename } from "node:path";
 import { displayDirectory } from "./directory";
-import { accent, failure, warning } from "./theme";
+import { useTheme } from "./theme";
+import { TranscriptText as Text } from "./TranscriptText";
 
 type Props = {
   model: string;
@@ -50,6 +51,7 @@ export function StatusBar({
   costUsd,
   cacheRate,
 }: Props) {
+  const { accent, failure, warning } = useTheme();
   const contextColor =
     contextPercent >= dangerAt
       ? failure

@@ -1,13 +1,15 @@
-import { useRef, useState } from "react";
-import { Box, Text, useInput, usePaste, type DOMElement } from "ink";
+import { useEffect, useRef, useState } from "react";
+import { Box, useInput, usePaste, type DOMElement } from "ink";
 import { mouseTarget, parseMouse } from "./mouse";
-import { accent, failure } from "./theme";
+import { borderStyle, rowStyle, useTheme } from "./theme";
+import { TranscriptText as Text } from "./TranscriptText";
 
 export type PickerOption = {
   id: string;
   title: string;
   detail: string;
   search?: string;
+  swatches?: string[]; // colors shown as dots
 };
 
 function matching(options: PickerOption[], query: string): PickerOption[] {
@@ -21,29 +23,45 @@ function matching(options: PickerOption[], query: string): PickerOption[] {
 export function Picker({
   title,
   initialQuery,
+  initialId,
   options,
   error,
   width,
   height,
   onSelect,
+  onHighlight,
   onClose,
 }: {
   title: string;
   initialQuery: string;
+  initialId?: string | undefined;
   options: PickerOption[] | undefined;
   error: string | undefined;
   width: number;
   height: number;
   onSelect: (id: string) => void;
+  onHighlight?: ((id: string | undefined) => void) | undefined;
   onClose: () => void;
 }) {
-  const [state, setState] = useState({ query: initialQuery, selected: 0 });
+  const theme = useTheme();
+  const [state, setState] = useState(() => ({
+    query: initialQuery,
+    selected: Math.max(
+      0,
+      matching(options ?? [], initialQuery).findIndex(
+        ({ id }) => id === initialId,
+      ),
+    ),
+  }));
   const stateRef = useRef(state);
   const list = useRef<DOMElement>(null);
   const matches = matching(options ?? [], state.query);
   const framed = height >= 9;
   const limit = Math.max(1, Math.min(7, height - 8));
   const first = Math.max(0, state.selected - limit + 1);
+
+  const highlighted = matches[state.selected]?.id;
+  useEffect(() => onHighlight?.(highlighted), [highlighted]);
 
   function update(query: string, selected: number) {
     const next = { query, selected };
@@ -116,10 +134,10 @@ export function Picker({
       {...(framed ? { borderStyle: "single" as const } : {})}
       borderLeft={false}
       borderRight={false}
-      borderDimColor
+      {...borderStyle(theme)}
     >
       {height >= 5 && (
-        <Text bold color={accent}>
+        <Text bold color={theme.accent}>
           {title}
         </Text>
       )}
@@ -134,7 +152,7 @@ export function Picker({
         )}
       </Text>
       {error ? (
-        <Text color={failure} wrap="truncate-end">
+        <Text color={theme.failure} wrap="truncate-end">
           {error}
         </Text>
       ) : !options ? (
@@ -146,16 +164,30 @@ export function Picker({
           {matches.slice(first, first + limit).map((option, index) => {
             const selected = first + index === state.selected;
             return (
-              <Box key={option.id} gap={1}>
+              <Box key={option.id} gap={1} {...rowStyle(theme, selected)}>
                 <Box flexGrow={1} minWidth={0}>
                   <Text wrap="truncate-end">
-                    <Text color={accent}>{selected ? "› " : "  "}</Text>
-                    <Text inverse={selected}>{option.title}</Text>
+                    <Text color={theme.accent}>{selected ? "› " : "  "}</Text>
+                    <Text inverse={!theme.paint && selected}>
+                      {option.title}
+                    </Text>
                   </Text>
                 </Box>
+                {option.swatches && width >= 40 && (
+                  <Box flexShrink={0}>
+                    {option.swatches.map((color, i) => (
+                      <Text key={i} color={color}>
+                        {"● "}
+                      </Text>
+                    ))}
+                  </Box>
+                )}
                 {width >= 55 && (
                   <Box maxWidth={Math.floor(width * 0.48)} flexShrink={0}>
-                    <Text dimColor wrap="truncate-end">
+                    <Text
+                      dimColor={!theme.paint || !selected}
+                      wrap="truncate-end"
+                    >
                       {option.detail}
                     </Text>
                   </Box>
