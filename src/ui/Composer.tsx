@@ -14,6 +14,7 @@ import { mouseTarget, parseMouse } from "./mouse";
 
 const commands = [
   { name: "/help", description: "Show keyboard shortcuts" },
+  { name: "/copy", description: "Copy the latest reply" },
   { name: "/resume", description: "Search and resume a project session" },
   { name: "/model", description: "Choose an OpenRouter model" },
   { name: "/new", description: "Start a fresh session" },

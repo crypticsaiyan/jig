@@ -14,6 +14,7 @@ type Props = {
   width: number;
   running: boolean;
   awaitingApproval: boolean;
+  selectionMode: boolean;
   costUsd: number; // spent since jig started
   cacheRate: number; // share of prompt tokens served from the provider's cache
 };
@@ -43,6 +44,7 @@ export function StatusBar({
   width,
   running,
   awaitingApproval,
+  selectionMode,
   costUsd,
   cacheRate,
 }: Props) {
@@ -101,6 +103,11 @@ export function StatusBar({
       {shortcuts && (
         <Text dimColor wrap="truncate-end">
           {shortcuts}
+        </Text>
+      )}
+      {selectionMode && (
+        <Text color={accent} wrap="truncate-end">
+          Select text with your terminal · Ctrl+G to restore mouse navigation
         </Text>
       )}
     </Box>

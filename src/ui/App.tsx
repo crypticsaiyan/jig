@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Box, useApp, useInput, useWindowSize } from "ink";
+import { Box, useApp, useInput, useStdout, useWindowSize } from "ink";
 import type { Item } from "./types";
 import type { SystemMessage } from "../provider";
 import type { CompleteStreamFunc } from "../provider/types";
@@ -32,6 +32,7 @@ import { Composer } from "./Composer";
 import { Transcript } from "./Transcript";
 import { useTerminalMouse } from "./mouse";
 import { Picker, type PickerOption } from "./Picker";
+import { copyText } from "./clipboard";
 
 type ModelRuntime = {
   config: LoopConfig;
@@ -136,8 +137,10 @@ export function App({
   fullscreen = false,
 }: Props) {
   const { exit } = useApp();
+  const { stdout } = useStdout();
   const { columns, rows } = useWindowSize();
-  useTerminalMouse(fullscreen);
+  const [selectionMode, setSelectionMode] = useState(false);
+  useTerminalMouse(fullscreen && !selectionMode);
   const viewportHeight = Math.max(1, rows - 1); // Ink positions the cursor from the line after the frame.
   const resumed = useRef(Boolean(session.title || session.name));
   const [items, setItems] = useState(() =>
@@ -443,12 +446,31 @@ export function App({
     }
     if (text === "/undo" || text === "/redo") return rewind(text);
     if (text === "/exit") return exit(fullscreen ? items : undefined);
+    if (text === "/copy") {
+      const reply = items.findLast((item) => item.kind === "assistant");
+      if (!reply || reply.kind !== "assistant") {
+        push("info", "No assistant reply to copy");
+        return;
+      }
+      return perform("Copying reply…", async () => {
+        const target = await copyText(reply.text, stdout);
+        push(
+          "info",
+          target === "tmux"
+            ? "Copied reply to the tmux paste buffer"
+            : target === "terminal"
+              ? "Sent reply to the terminal clipboard"
+              : "Copied reply to the clipboard",
+        );
+      });
+    }
     if (text === "/help") {
       push(
         "info",
         [
           "/resume  Search project sessions · /new  Start a fresh chat",
           "/model [provider/model]  Select a model · /rename <name>  Name this chat",
+          "/copy  Copy the latest assistant reply",
           "Enter  Send a prompt or run the selected command",
           "Ctrl+J / Alt+Enter / Shift+Enter  Insert a newline",
           "↑↓  Move between lines, recall prompts at the edge, or select a command",
@@ -461,6 +483,7 @@ export function App({
           "Ctrl+U / Ctrl+K  Delete to the start or end of the line",
           "Tab  Complete a command",
           "Mouse wheel / PgUp / PgDn  Scroll the transcript",
+          "Ctrl+G  Toggle between mouse navigation and terminal text selection",
           "Drag the right scrollbar to jump through the transcript",
           "Click a prompt position to place the cursor or a menu item to select it",
           "Ctrl+Home / Ctrl+End  Jump to the start or latest messages",
@@ -556,6 +579,10 @@ export function App({
 
   useInput((char, key) => {
     if (key.eventType === "release") return;
+    if (fullscreen && key.ctrl && char === "g") {
+      setSelectionMode((enabled) => !enabled);
+      return;
+    }
     if (picker || pickerRef.current) return;
     const { asks, selected } = approvalRef.current;
     const current = asks[0];
@@ -686,6 +713,7 @@ export function App({
         width={columns}
         running={running}
         awaitingApproval={Boolean(ask)}
+        selectionMode={selectionMode}
         costUsd={spent.costUsd}
         cacheRate={cacheRate}
       />
