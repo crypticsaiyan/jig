@@ -6,7 +6,7 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 
 const result = await Bun.build({
-  entrypoints: [join(root, "src/index.tsx")],
+  entrypoints: [join(root, "src/cli.ts")],
   compile: {
     // bun's official portable runtime: needs only glibc 2.17, no system ICU,
     // so the binary runs in Debian/Ubuntu containers (Terminal-Bench), not just here

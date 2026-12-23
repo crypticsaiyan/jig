@@ -26,6 +26,7 @@ import { formatCost, formatTokens, StatusBar } from "./StatusBar";
 import type { Registry } from "../tool/types";
 import { runTurn } from "../loop/turn";
 import { redoTurn, undoTurn } from "../checkpoint/undo";
+import { doctorReport } from "../doctor";
 import { subtree, type LiveTool } from "./liveTools";
 import { Activity } from "./Activity";
 import { Composer } from "./Composer";
@@ -498,6 +499,15 @@ export function App({
         );
       });
     }
+    if (text === "/doctor") {
+      return perform("Checking setup…", async () => {
+        const report = await doctorReport(permissions.projectRoot);
+        // sandbox, network and keys are only read at startup
+        const restart =
+          report.failed || report.warned ? "\nRestart jig after fixing" : "";
+        push("info", report.text + restart);
+      });
+    }
     if (text === "/help") {
       push(
         "info",
@@ -505,6 +515,7 @@ export function App({
           "/resume  Search project sessions · /new  Start a fresh chat",
           "/model [provider/model]  Select a model · /rename <name>  Name this chat",
           "/copy  Copy the latest assistant reply",
+          "/doctor  Check jig's setup and show fixes",
           "Enter  Send a prompt or run the selected command",
           "Ctrl+J / Alt+Enter / Shift+Enter  Insert a newline",
           "↑↓  Move between lines, recall prompts at the edge, or select a command",

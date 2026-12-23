@@ -8,8 +8,8 @@
   "main": "index.js",
   "scripts": {
     "test": "bun test",
-    "dev": "bun src/index.tsx",
-    "watch": "bun --watch src/index.tsx",
+    "dev": "bun src/cli.ts",
+    "watch": "bun --watch src/cli.ts",
     "typecheck": "tsc --noEmit",
     "eval": "bun evals/run.ts",
     "build": "bun scripts/build.ts",

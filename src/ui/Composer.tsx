@@ -20,6 +20,7 @@ const commands = [
   { name: "/new", description: "Start a fresh session" },
   { name: "/rename", description: "Name this session with /rename <name>" },
   { name: "/status", description: "Show session and usage details" },
+  { name: "/doctor", description: "Check setup and show fixes" },
   { name: "/undo", description: "Undo the last turn and its file changes" },
   { name: "/redo", description: "Restore the last undone turn" },
   { name: "/exit", description: "Exit jig" },

@@ -160,15 +160,30 @@ export function sandboxArgs(
   return [...flags.flat(), ...run];
 }
 
+export type SandboxProblem = { missing: boolean; message: string };
+
 // runs a tiny real sandbox, since bwrap can be installed but blocked (e.g. AppArmor userns rules)
-export function sandboxAvailable(): Promise<boolean> {
+// undefined: the sandbox works
+export function sandboxProblem(): Promise<SandboxProblem | undefined> {
   return new Promise((resolve) => {
     execFile(
       "bwrap",
       ["--ro-bind", "/", "/", "--unshare-net", "true"],
-      (error) => resolve(!error),
+      (error, _stdout, stderr) =>
+        resolve(
+          error
+            ? {
+                missing: error.code === "ENOENT",
+                message: stderr.trim() || error.message,
+              }
+            : undefined,
+        ),
     );
   });
+}
+
+export async function sandboxAvailable(): Promise<boolean> {
+  return !(await sandboxProblem());
 }
 
 // socat bridges the sandbox's loopback port to the proxy's socket file
