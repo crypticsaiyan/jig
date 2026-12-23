@@ -7,26 +7,11 @@ import {
   type DOMElement,
   type Key,
 } from "ink";
+import { COMMANDS } from "../guide/commands";
 import { useInputCursor } from "./cursor";
 import { borderStyle, rowStyle, useTheme } from "./theme";
 import { TranscriptText as Text } from "./TranscriptText";
 import { mouseTarget, parseMouse } from "./mouse";
-
-const commands = [
-  { name: "/help", description: "Show keyboard shortcuts" },
-  { name: "/copy", description: "Copy the latest reply" },
-  { name: "/resume", description: "Search and resume a project session" },
-  { name: "/model", description: "Choose an OpenRouter model" },
-  { name: "/theme", description: "Change the color theme" },
-  { name: "/new", description: "Start a fresh session" },
-  { name: "/rename", description: "Name this session with /rename <name>" },
-  { name: "/status", description: "Show session and usage details" },
-  { name: "/config", description: "Change limits, models and API keys" },
-  { name: "/doctor", description: "Check setup and show fixes" },
-  { name: "/undo", description: "Undo the last turn and its file changes" },
-  { name: "/redo", description: "Restore the last undone turn" },
-  { name: "/exit", description: "Exit jig" },
-];
 
 type Draft = { text: string; cursor: number };
 type Position = { offset: number; column: number };
@@ -57,7 +42,7 @@ function createEditor(history: string[]): Editor {
 
 function matchingCommands({ draft, dismissed }: Editor, busy: boolean) {
   return !dismissed && !busy && /^\/\S*$/.test(draft.text)
-    ? commands.filter(({ name }) => name.startsWith(draft.text))
+    ? COMMANDS.filter(({ name }) => name.startsWith(draft.text))
     : [];
 }
 

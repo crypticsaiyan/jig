@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Tool } from "../types";
 import { readFile } from "node:fs/promises";
 import { PATHS } from "../../config";
+import { GUIDE_SKILL, jigGuide } from "../../guide";
 
 export const loadSkill: Tool<
   { skillName: z.ZodString },
@@ -15,6 +16,8 @@ export const loadSkill: Tool<
   readOnly: true,
   getPermissionKey: () => undefined,
   execute: async ({ skillName }) => {
+    // built in, so a project's own jig.md can't replace it
+    if (skillName === GUIDE_SKILL) return { skillBody: jigGuide() };
     try {
       if (
         skillName.includes(".") ||

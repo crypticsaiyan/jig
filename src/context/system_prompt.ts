@@ -2,6 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 import type { SystemMessage } from "../provider";
 import type { Skill } from "./types";
 import { PATHS, PROMPT } from "../config";
+import { GUIDE_SKILL } from "../guide";
+import { COMMANDS } from "../guide/commands";
 
 // file text or undefined
 async function readOptional(path: string): Promise<string | undefined> {
@@ -22,6 +24,8 @@ export const generateSystemPrompt = async (
   headless = false,
 ): Promise<SystemMessage> => {
   const INTRODUCTION = `You are jig, an AI coding assistant that helps the user with software engineering tasks.
+When the user asks about jig itself (what it can do, flags, slash commands, settings, permissions, sandbox, MCP, skills), call load_skill with "${GUIDE_SKILL}" first and answer from it. Never guess.
+Slash commands are typed by the user; you cannot run them. When one does what the user asks for, tell them to type it: ${COMMANDS.map(({ name }) => name).join(" ")}
 `;
 
   const STYLE = `# STYLE:

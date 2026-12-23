@@ -3,7 +3,13 @@
 import { loadApiKeys, saveApiKey } from "./auth";
 import { PATHS } from "./config";
 import { applySettings } from "./configure";
+import { helpText } from "./guide/flags";
 import { readSettings } from "./settings";
+
+if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  console.log(helpText());
+  process.exit(0);
+}
 
 await loadApiKeys();
 
