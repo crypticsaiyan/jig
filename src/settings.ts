@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { ConfigValues } from "./configure";
 
-export type Settings = { theme?: string };
+export type Settings = { theme?: string } & ConfigValues;
 
 // missing file: no settings; a broken one throws so saving can't wipe it
 export async function readSettings(path: string): Promise<Settings> {

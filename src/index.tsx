@@ -39,10 +39,6 @@ if (
   console.error("--fallback-model needs a model id");
   process.exit(1);
 }
-const maxIterations = Number(
-  flagValue("--max-iterations") ?? CONFIG.maxIterations,
-);
-const maxTokens = Number(flagValue("--max-tokens") ?? CONFIG.maxTokens);
 
 const systemPrompt = await generateSystemPrompt(process.argv.includes("-p"));
 
@@ -142,15 +138,17 @@ const mcp = await startMcp();
 process.on("exit", () => killAll(mcp));
 const mcpTools = mcp.flatMap((s) => s.tools);
 
-const childTools = createRegistry([...localTools, ...mcpTools], { parallel });
 const worktree = await isGitRepo(process.cwd()); // parallel sub-agents need git
 
+// rebuilt when the model or a setting changes
 async function modelRuntime(loopModel: string) {
   const config = {
     ...CONFIG,
     loopModel,
-    maxIterations,
-    maxTokens,
+    maxIterations: Number(
+      flagValue("--max-iterations") ?? CONFIG.maxIterations,
+    ),
+    maxTokens: Number(flagValue("--max-tokens") ?? CONFIG.maxTokens),
     contextWindow: await getContextWindow(
       loopModel,
       CONFIG.contextWindow,
@@ -179,10 +177,11 @@ async function modelRuntime(loopModel: string) {
       : undefined,
   );
 
+  const shared = [...localTools(), ...mcpTools];
+  const childTools = createRegistry(shared, { parallel });
   const tools = createRegistry(
     [
-      ...localTools,
-      ...mcpTools,
+      ...shared,
       createSubagentTool({
         complete,
         config,

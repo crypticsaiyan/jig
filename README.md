@@ -71,6 +71,7 @@ Type `/` for commands:
 | `/new`, `/rename`    | Start a fresh session, or name this one       |
 | `/model`, `/theme`   | Switch model or color theme                   |
 | `/copy`              | Copy the latest reply                         |
+| `/config`            | Change limits, models and API keys            |
 | `/status`, `/doctor` | Show tokens and cost, or check the setup      |
 | `/help`, `/exit`     | Show keyboard shortcuts, or quit              |
 
@@ -122,7 +123,7 @@ Inside the sandbox, `.env` files and keys are unreadable. `.git/hooks`, `.git/co
 - Without bubblewrap there is no sandbox, and approval prompts are the only protection.
 - When approving a command outside the sandbox, avoid "always allow this command prefix". It allows that program with any arguments until you quit.
 - The sandbox can't tell a good edit from a bad one. Review the diff.
-- Your prompts, and any code the agent reads, go to OpenRouter and the model's provider. In very long sessions, a summary request goes to `openrouter/free`, whose providers may have different data policies. Change `compactionModel` in `src/config.ts` to avoid that.
+- Your prompts, and any code the agent reads, go to OpenRouter and the model's provider. In very long sessions, older messages also go to the summary model, Claude Haiku 5.5 unless you change it in `/config`.
 
 The full list of what is and isn't promised is in the [threat model](docs/THREAT_MODEL.md).
 
@@ -136,7 +137,7 @@ The full list of what is and isn't promised is in the [threat model](docs/THREAT
 | `~/.config/jig/mcp.json`  | MCP servers for every project                      |
 | `.jig/mcp.json`           | MCP servers for this project                       |
 
-Set `TAVILY_API_KEY` to turn on web search. Limits, sandbox domains and the toolchains visible in the sandbox are in `src/config.ts`; rebuild after changing them.
+`/config` changes limits, models and API keys, and saves them in `~/.config/jig`. A Tavily key, set there or as `TAVILY_API_KEY`, turns on web search. Sandbox domains and the toolchains visible in the sandbox are in `src/config.ts`; rebuild after changing them.
 
 <details>
 <summary><b>MCP servers</b></summary>

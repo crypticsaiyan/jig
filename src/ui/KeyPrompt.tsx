@@ -1,13 +1,11 @@
 // asks for the OpenRouter key when none is set or saved
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import {
   Box,
   render,
   useApp,
   useBoxMetrics,
-  useInput,
-  usePaste,
   useWindowSize,
   type DOMElement,
 } from "ink";
@@ -25,6 +23,7 @@ import {
   type Theme,
 } from "./theme";
 import { TranscriptText as Text } from "./TranscriptText";
+import { useEntry } from "./useEntry";
 import type { Item } from "./types";
 
 const WELCOME: Item = {
@@ -33,61 +32,33 @@ const WELCOME: Item = {
   text: "jig needs an OpenRouter API key to start.\nGet one at https://openrouter.ai/keys and paste it below.",
 };
 
+// unreachable is only a warning, so a key can be saved offline
+export async function checkOpenRouterKey(key: string) {
+  if (!key) return "Paste a key first.";
+  const { status } = await checkApiKey(key);
+  return status === "fail"
+    ? "OpenRouter rejected this key. Check it and try again."
+    : undefined;
+}
+
 function KeyPrompt({ theme }: { theme: Theme }) {
   const { exit } = useApp();
   const { columns, rows } = useWindowSize();
   const fits = useMascotFits(columns);
   const prompt = useRef<DOMElement>(null);
   const { hasMeasured, left, top } = useBoxMetrics(prompt);
-  const [key, setKey] = useState("");
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState("");
-  // Ink can deliver a paste and Enter before React renders again
-  const keyRef = useRef("");
-  const checkingRef = useRef(false);
   useTerminalColors(theme);
-
-  function update(next: string) {
-    if (checkingRef.current) return;
-    keyRef.current = next;
-    setKey(next);
-    setError("");
-  }
-  const add = (text: string) =>
-    update(keyRef.current + text.replace(/\s/g, ""));
-
-  async function submit() {
-    const entered = keyRef.current;
-    if (!entered || checkingRef.current) return;
-    checkingRef.current = true;
-    setChecking(true);
-    // unreachable is only a warning, so a key can be saved offline
-    const { status } = await checkApiKey(entered);
-    checkingRef.current = false;
-    setChecking(false);
-    if (status !== "fail") return exit(entered);
-    update("");
-    setError("OpenRouter rejected this key. Check it and try again.");
-  }
-
-  usePaste(add);
-  useInput((char, input) => {
-    if (input.eventType === "release") return;
-    if (input.escape || (input.ctrl && char === "c")) return exit();
-    if (input.return) return void submit();
-    if (input.backspace || input.delete)
-      return update(keyRef.current.slice(0, -1));
-    if (input.ctrl && char === "u") return update("");
-    if (input.ctrl || input.meta) return;
-    // Ink leaks the terminal's reply to its kitty keyboard query as text
-    if (/^\[\?\d+u$/.test(char)) return;
-    add(char);
+  const { value, busy, error } = useEntry({
+    check: checkOpenRouterKey,
+    clearOnError: true,
+    onDone: (key) => exit(key),
+    onClose: () => exit(),
   });
 
   const framed = rows >= 7;
-  const dots = "•".repeat(Math.min(key.length, Math.max(1, columns - 5)));
+  const dots = "•".repeat(Math.min(value.length, Math.max(1, columns - 5)));
   useInputCursor(
-    checking || !hasMeasured
+    busy || !hasMeasured
       ? undefined
       : { x: left + 2 + dots.length, y: top + Number(framed) },
   );
@@ -118,7 +89,7 @@ function KeyPrompt({ theme }: { theme: Theme }) {
               width={columns}
             />
           )}
-          {checking && (
+          {busy && (
             <Box gap={2} paddingX={2} paddingY={1}>
               {fits && <MiniMascot mood="dance" />}
               <Text color={theme.accent}>Checking key…</Text>

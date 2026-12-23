@@ -34,7 +34,7 @@ export async function checkApiKey(
   url = KEY_URL,
 ): Promise<Check> {
   const name = "OpenRouter key";
-  const fix = `get a key at https://openrouter.ai/keys, then set OPENROUTER_API_KEY or save it in ${PATHS.apiKey}`;
+  const fix = `get a key at https://openrouter.ai/keys, then set OPENROUTER_API_KEY or save it in ${PATHS.openrouterKey}`;
   if (!key)
     return {
       name,
@@ -126,7 +126,7 @@ function checkSearch(key: string | undefined): Check {
     name,
     status: "warn",
     detail: "TAVILY_API_KEY not set: no web search (optional)",
-    fix: "get a key at https://tavily.com, then: export TAVILY_API_KEY=...",
+    fix: "get a key at https://tavily.com, then add it with /config or set TAVILY_API_KEY",
   };
 }
 

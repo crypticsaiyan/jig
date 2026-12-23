@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadApiKey, readApiKey, saveApiKey } from "../src/auth";
+import { loadApiKeys, readApiKey, saveApiKey } from "../src/auth";
 import { PATHS } from "../src/config";
 import { isSensitive } from "../src/permission/path";
 
@@ -30,12 +30,16 @@ test("a saved key is private to the user and reads back", async () => {
 test("the environment wins over the saved key", async () => {
   await saveApiKey(path, "saved");
   process.env.OPENROUTER_API_KEY = "from-env";
-  expect(await loadApiKey(path)).toBe(true);
+  await loadApiKeys({
+    OPENROUTER_API_KEY: path,
+    TAVILY_API_KEY: join(dir, "none"),
+  });
   expect(process.env.OPENROUTER_API_KEY).toBe("from-env");
 });
 
-test("the agent can't read the key file without asking", () => {
-  expect(isSensitive(PATHS.apiKey)).toBe(true);
+test("the agent can't read the key files without asking", () => {
+  expect(isSensitive(PATHS.openrouterKey)).toBe(true);
+  expect(isSensitive(PATHS.tavilyKey)).toBe(true);
 });
 
 test("without a key or a terminal, jig explains instead of prompting", async () => {

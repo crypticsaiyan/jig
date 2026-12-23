@@ -1,16 +1,27 @@
 // entry point: finds the API key first, since index.tsx can't load without one
 
-import { loadApiKey, saveApiKey } from "./auth";
+import { loadApiKeys, saveApiKey } from "./auth";
 import { PATHS } from "./config";
+import { applySettings } from "./configure";
+import { readSettings } from "./settings";
 
-const hasKey = await loadApiKey(PATHS.apiKey);
+await loadApiKeys();
+
+// evals run index.tsx directly, so personal settings never change a benchmark
+try {
+  const ignored = applySettings(await readSettings(PATHS.settings));
+  if (ignored.length)
+    console.error(`invalid settings ignored: ${ignored.join(", ")}`);
+} catch (error) {
+  console.error(`settings ignored: ${PATHS.settings}: ${error}`);
+}
 
 if (process.argv[2] === "doctor") {
   const { runDoctor } = await import("./doctor");
   process.exit(await runDoctor());
 }
 
-if (!hasKey) {
+if (!process.env.OPENROUTER_API_KEY) {
   const interactive =
     process.stdin.isTTY && process.stdout.isTTY && !process.argv.includes("-p");
   if (!interactive) {
@@ -24,7 +35,7 @@ if (!hasKey) {
   if (!key) process.exit(1);
   process.env.OPENROUTER_API_KEY = key;
   try {
-    await saveApiKey(PATHS.apiKey, key);
+    await saveApiKey(PATHS.openrouterKey, key);
   } catch (error) {
     console.error(`key works for this run only, couldn't save it: ${error}`);
   }

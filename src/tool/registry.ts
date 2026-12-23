@@ -13,18 +13,20 @@ import type { RunContext } from "../loop/types";
 import type { Registry, Tool } from "./types";
 import z from "zod";
 
-const searchKey = process.env.TAVILY_API_KEY;
-
-export const localTools: Tool<any, unknown>[] = [
-  bashTool,
-  fileRead,
-  strReplace,
-  fileWrite,
-  loadSkill,
-  webFetch,
-  // needs a key
-  ...(searchKey ? [createWebSearchTool(searchKey)] : []),
-];
+// built on demand: /config can add the search key later
+export function localTools(): Tool<any, unknown>[] {
+  const searchKey = process.env.TAVILY_API_KEY;
+  return [
+    bashTool,
+    fileRead,
+    strReplace,
+    fileWrite,
+    loadSkill,
+    webFetch,
+    // needs a key
+    ...(searchKey ? [createWebSearchTool(searchKey)] : []),
+  ];
+}
 
 // parallel false: every call runs alone (benchmarks)
 export function createRegistry(

@@ -21,7 +21,19 @@ import {
 } from "../session/store";
 import { messagesToItems } from "./history";
 import { PATHS, UI } from "../config";
+import { isExternalKey, KEY_FILES, saveApiKey, type KeyName } from "../auth";
+import {
+  applySetting,
+  display,
+  isDefault,
+  parseNumber,
+  rangeOf,
+  SETTINGS,
+  type Setting,
+} from "../configure";
 import { saveSettings } from "../settings";
+import { checkOpenRouterKey } from "./KeyPrompt";
+import { ValuePrompt } from "./ValuePrompt";
 import type { LoopConfig } from "../loop/types";
 import { formatCost, formatTokens, StatusBar } from "./StatusBar";
 import type { Registry } from "../tool/types";
@@ -49,12 +61,14 @@ type ModelRuntime = {
   tools: Registry;
   complete: CompleteStreamFunc;
 };
-type PickerKind = "model" | "resume" | "theme";
+type PickerKind = "model" | "resume" | "theme" | "config";
 type PickerState = {
   kind: PickerKind;
   query: string;
   options?: PickerOption[];
   error?: string;
+  editing?: string; // the /config entry being changed
+  selected?: string; // highlighted on open
 };
 
 type Props = {
@@ -75,7 +89,30 @@ const pickerTitles: Record<PickerKind, string> = {
   model: "Select a model",
   resume: "Resume a session",
   theme: "Select a theme",
+  config: "Settings · saved for every project",
 };
+
+const apiKeys: { id: KeyName; title: string }[] = [
+  { id: "OPENROUTER_API_KEY", title: "OpenRouter API key" },
+  { id: "TAVILY_API_KEY", title: "Tavily API key (web search)" },
+];
+
+const configOptions = (): PickerOption[] => [
+  ...apiKeys.map(({ id, title }) => ({
+    id,
+    title,
+    detail: isExternalKey(id)
+      ? "From environment"
+      : process.env[id]
+        ? "Saved"
+        : "Not set",
+  })),
+  ...SETTINGS.map((setting) => ({
+    id: setting.id,
+    title: setting.title,
+    detail: display(setting) + (isDefault(setting) ? "" : " · changed"),
+  })),
+];
 
 const detailWidth = Math.max(...themes.map(({ detail }) => detail.length));
 const themeOptions: PickerOption[] = themes.map((theme) => ({
@@ -269,17 +306,26 @@ export function App({
     }
   }
 
-  async function openPicker(kind: PickerKind, query = "") {
-    if (kind === "theme") {
-      updatePicker({ kind, query, options: themeOptions });
+  async function openPicker(kind: PickerKind, query = "", editing?: string) {
+    if (kind === "theme" || kind === "config") {
+      const options = kind === "theme" ? themeOptions : configOptions();
+      updatePicker({ kind, query, options });
       return;
     }
-    const request = { kind, query };
+    const request = { kind, query, ...(editing && { editing }) };
     updatePicker(request);
     try {
       const options =
         kind === "model"
-          ? modelOptions(await listModels(), runtimeRef.current.config)
+          ? editing
+            ? modelOptions(await listModels(), runtimeRef.current.config).map(
+                // only the chat's own model is "Active"
+                (option) => ({
+                  ...option,
+                  detail: option.detail.replace(/^Active · /, ""),
+                }),
+              )
+            : modelOptions(await listModels(), runtimeRef.current.config)
           : (await listSessions()).map(
               ({ id, name, title, model, updatedAt }) => ({
                 id,
@@ -338,6 +384,93 @@ export function App({
         `Theme set to ${next.name} for this run only: couldn’t save ${PATHS.settings}: ${error instanceof Error ? error.message : error}`,
       );
     }
+  }
+
+  const backToConfig = (selected: string) =>
+    updatePicker({
+      kind: "config",
+      query: "",
+      options: configOptions(),
+      selected,
+    });
+
+  function editSetting(id: string) {
+    const setting = SETTINGS.find((s) => s.id === id);
+    if (setting?.kind === "model") return openPicker("model", "", id);
+    if (isExternalKey(id as KeyName)) {
+      updatePicker();
+      push("info", `${id} is set in your environment or .env. Change it there`);
+      return;
+    }
+    updatePicker({ kind: "config", query: "", editing: id });
+  }
+
+  // undefined: back to the default
+  async function changeSetting(
+    setting: Setting,
+    value: string | number | undefined,
+  ) {
+    await saveSettings(PATHS.settings, { [setting.id]: value });
+    applySetting(setting, value);
+    const model =
+      setting.id === "loopModel" && typeof value === "string"
+        ? value
+        : runtimeRef.current.config.loopModel;
+    updateRuntime(await modelRuntime(model));
+  }
+
+  async function selectSettingModel(id: string, model: string) {
+    const setting = SETTINGS.find((s) => s.id === id);
+    if (!setting) return;
+    try {
+      await changeSetting(setting, model);
+      backToConfig(id);
+    } catch (error) {
+      updatePicker();
+      push("error", `Couldn’t save ${PATHS.settings}: ${String(error)}`);
+    }
+  }
+
+  // saves a typed value; returns what is wrong with it
+  async function saveValue(id: string, text: string) {
+    const setting = SETTINGS.find((s) => s.id === id);
+    if (setting?.kind === "number") {
+      const value = text ? parseNumber(setting, text) : undefined;
+      if (text && value === undefined)
+        return `Enter a whole number from ${rangeOf(setting)}`;
+      await changeSetting(setting, value);
+      return undefined;
+    }
+    const name = id as KeyName;
+    const problem =
+      name === "OPENROUTER_API_KEY"
+        ? await checkOpenRouterKey(text)
+        : text
+          ? undefined
+          : "Paste a key first";
+    if (problem) return problem;
+    await saveApiKey(KEY_FILES[name], text);
+    process.env[name] = text;
+    // a search key adds the web_search tool
+    updateRuntime(await modelRuntime(runtimeRef.current.config.loopModel));
+    return undefined;
+  }
+
+  function valuePrompt(id: string) {
+    const setting = SETTINGS.find((s) => s.id === id);
+    if (setting?.kind === "number")
+      return {
+        title: `${setting.title} · now ${display(setting)}`,
+        hint: `${rangeOf(setting)} · leave empty for the default`,
+      };
+    return {
+      title: apiKeys.find((key) => key.id === id)?.title ?? id,
+      hint:
+        id === "TAVILY_API_KEY"
+          ? "Get one at https://tavily.com"
+          : "Get one at https://openrouter.ai/keys",
+      secret: true,
+    };
   }
 
   function selectSession(id: string) {
@@ -494,6 +627,7 @@ export function App({
     const [command, ...args] = text.split(/\s+/);
     const argument = args.join(" ");
     if (command === "/resume") return openPicker("resume", argument);
+    if (command === "/config") return openPicker("config", argument);
     if (command === "/theme") {
       if (!initialTheme) {
         push("info", "Themes need a full-screen terminal with 256 colors");
@@ -571,6 +705,7 @@ export function App({
           "/model [provider/model]  Select a model · /rename <name>  Name this chat",
           "/theme [name]  Change the color theme",
           "/copy  Copy the latest assistant reply",
+          "/config  Change limits, models and API keys",
           "/doctor  Check jig's setup and show fixes",
           "Enter  Send a prompt or run the selected command",
           "Ctrl+J / Alt+Enter / Shift+Enter  Insert a newline",
@@ -790,11 +925,25 @@ export function App({
             return true;
           }}
         />
-        {picker && (
+        {picker?.kind === "config" && picker.editing && (
+          <ValuePrompt
+            key={picker.editing}
+            {...valuePrompt(picker.editing)}
+            width={columns}
+            height={rows}
+            check={(text) => saveValue(picker.editing!, text)}
+            onDone={() => backToConfig(picker.editing!)}
+            onClose={() => backToConfig(picker.editing!)}
+          />
+        )}
+        {picker && !(picker.kind === "config" && picker.editing) && (
           <Picker
+            key={picker.kind}
             title={pickerTitles[picker.kind]}
             initialQuery={picker.query}
-            initialId={picker.kind === "theme" ? savedTheme.id : undefined}
+            initialId={
+              picker.kind === "theme" ? savedTheme.id : picker.selected
+            }
             options={picker.options}
             error={picker.error}
             width={columns}
@@ -802,6 +951,9 @@ export function App({
             onSelect={(id) => {
               const current = pickerRef.current;
               if (!current) return;
+              if (current.kind === "config") return void editSetting(id);
+              if (current.editing)
+                return void selectSettingModel(current.editing, id);
               updatePicker();
               if (current.kind === "theme") {
                 setPreviewId(undefined);
@@ -815,6 +967,7 @@ export function App({
             }}
             onHighlight={picker.kind === "theme" ? setPreviewId : undefined}
             onClose={() => {
+              if (picker.editing) return backToConfig(picker.editing);
               updatePicker();
               setPreviewId(undefined);
             }}

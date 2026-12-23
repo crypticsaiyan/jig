@@ -3,21 +3,21 @@ import type { LoopConfig } from "./loop/types";
 import { join } from "node:path";
 
 export const CONFIG: LoopConfig = {
-  maxIterations: 20,
-  maxTokens: 200000,
-  contextWindow: 128000,
+  maxIterations: 100, // model calls per turn
+  maxTokens: 3_000_000, // per turn, cached and sub-agent tokens included
+  contextWindow: 128000, // when OpenRouter doesn't list the model
   maxPruneAllowanceRatio: 0.1,
   pruneMinGainRatio: 0.2, // small prunes break the prompt cache for little gain
   compactionRatio: 0.9,
   pruneRatio: 0.5,
   loopModel: "anthropic/claude-haiku-5.5",
   //loopModel: "openrouter/free",
-  compactionModel: "openrouter/free",
+  compactionModel: "anthropic/claude-haiku-5.5",
   transcriptCapChars: 2000,
 };
 
 export const TOOLS = {
-  maxOutputChars: 2000, // cap per string field of a tool result
+  maxOutputChars: 20_000, // cap per string field of a tool result
   readFileDefaultLimit: 2000, // lines read_file returns when no limit is given
   bashMaxBufferBytes: 10 * 1024 * 1024, // output larger than this fails the command
   bashTimeoutMs: 120_000, // commands still running after this are killed
@@ -59,7 +59,9 @@ export const PATHS = {
   globalMcp: join(GLOBAL_DIR, "mcp.json"),
   globalConfigDir: GLOBAL_DIR,
   settings: join(GLOBAL_DIR, "settings.json"),
-  apiKey: join(GLOBAL_DIR, "openrouter.key"), // .key: treated as a secret (permission/policy.ts)
+  // .key: treated as secrets (permission/policy.ts)
+  openrouterKey: join(GLOBAL_DIR, "openrouter.key"),
+  tavilyKey: join(GLOBAL_DIR, "tavily.key"),
   projectAgentsMd: join(process.cwd(), "AGENTS.md"),
   globalAgentsMd: join(GLOBAL_DIR, "AGENTS.md"),
 };
