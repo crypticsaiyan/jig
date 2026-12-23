@@ -38,6 +38,7 @@ function realTarget(absolute: string): string | undefined {
 }
 
 function isProtected(rel: string): boolean {
+  if (rel === ".git") return true; // a worktree's pointer file
   return PROTECTED.some((p) => rel === p || rel.startsWith(p + sep));
 }
 

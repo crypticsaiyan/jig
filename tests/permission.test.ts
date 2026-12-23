@@ -83,6 +83,7 @@ describe("file paths", () => {
     ["read", ".env", "always-ask"],
     ["read", "src/notes.txt", "always-ask"], // innocent name, points to .env
     ["read", ".git/config", "allowed"], // reading protected paths is harmless
+    ["write", ".git", "always-ask"], // a worktree's pointer file
     ["write", ".git/hooks/pre-commit", "always-ask"],
     ["write", ".jig/skills/evil.md", "always-ask"],
     ["write", "AGENTS.md", "always-ask"], // loaded into jig's prompt

@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
@@ -157,6 +163,27 @@ describe.skipIf(!available)("inside bwrap", () => {
     const result = await sandboxed("echo x > .git/hooks/pre-commit");
     expect(result.code).not.toBe(0);
     expect(existsSync(join(root, ".git/hooks/pre-commit"))).toBe(false);
+  });
+
+  // in a worktree .git is a file pointing to the main repo
+  test("commands run in a git worktree and can't repoint its .git", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "jig-repo-"));
+    const wt = join(mkdtempSync(join(tmpdir(), "jig-wt-")), "copy");
+    const git = (...args: string[]) =>
+      execFileAsync("git", ["-C", repo, ...args]);
+    await git("init", "-q");
+    await git(
+      ...["-c", "user.name=t", "-c", "user.email=t@t"],
+      ...["commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "first"],
+    );
+    await git("worktree", "add", "-q", "--detach", wt);
+    const pointer = readFileSync(join(wt, ".git"), "utf-8");
+
+    const command =
+      "echo ok > made.txt; echo 'gitdir: evil' > .git; mv .git old; rm -f .git; cat made.txt";
+    const { stdout } = await execFileAsync("bwrap", sandboxArgs(command, wt));
+    expect(stdout.trim()).toBe("ok");
+    expect(readFileSync(join(wt, ".git"), "utf-8")).toBe(pointer);
   });
 
   test("the project is writable", async () => {

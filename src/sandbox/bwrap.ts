@@ -91,11 +91,15 @@ function findSecrets(dir: string): string[] {
   });
 }
 
+function isDirectory(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+}
+
 // only existing paths mount read-only, so make missing protected folders first
 const PROTECTED_DIRS = [".jig", ".git/hooks"];
 function makeProtectedDirs(projectRoot: string) {
   for (const dir of PROTECTED_DIRS.map((d) => join(projectRoot, d)))
-    if (!existsSync(dir) && existsSync(dirname(dir))) mkdirSync(dir);
+    if (!existsSync(dir) && isDirectory(dirname(dir))) mkdirSync(dir);
 }
 
 export type SandboxOptions = {
@@ -122,6 +126,9 @@ export function sandboxArgs(
   const protectedPaths = PROTECTED.map((p) => join(projectRoot, p)).filter(
     (p) => existsSync(p),
   );
+  // in a worktree .git is a file; repointing it would make jig's own git run planted config
+  const dotGit = join(projectRoot, ".git");
+  if (existsSync(dotGit) && !isDirectory(dotGit)) protectedPaths.push(dotGit);
 
   const keptEnv = SANDBOX.keepEnv.flatMap((name) => {
     const value = process.env[name];
