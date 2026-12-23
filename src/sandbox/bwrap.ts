@@ -106,6 +106,7 @@ export type SandboxOptions = {
   proxySocket?: string; // a proxy with its own allowed domains (MCP servers)
   env?: Record<string, string>; // added after the env is cleared
   cacheDir?: string; // kept between runs, mounted at /tmp/cache
+  mappedFrom?: string | undefined; // sub-agent: the user's folder, whose secrets stay visible otherwise
 };
 
 export function sandboxArgs(
@@ -120,7 +121,9 @@ export function sandboxArgs(
     .flatMap((home) => SANDBOX.maskedHome.map((p) => join(home, p)))
     .filter((p) => existsSync(p));
 
-  const secretsInProject = findSecrets(projectRoot);
+  const secretsInProject = [projectRoot, options.mappedFrom].flatMap((dir) =>
+    dir ? findSecrets(dir) : [],
+  );
 
   makeProtectedDirs(projectRoot);
   const protectedPaths = PROTECTED.map((p) => join(projectRoot, p)).filter(

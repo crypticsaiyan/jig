@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
@@ -18,6 +19,8 @@ import {
   socatAvailable,
 } from "../src/sandbox/bwrap";
 import { isAllowedHost, startProxy } from "../src/sandbox/proxy";
+import { bashTool } from "../src/tool/tools/bash";
+import { makeCtx } from "./helpers";
 
 const execFileAsync = promisify(execFile);
 const realHomeDir = userInfo().homedir; // tests run with the real HOME
@@ -163,6 +166,33 @@ describe.skipIf(!available)("inside bwrap", () => {
     const result = await sandboxed("echo x > .git/hooks/pre-commit");
     expect(result.code).not.toBe(0);
     expect(existsSync(join(root, ".git/hooks/pre-commit"))).toBe(false);
+  });
+
+  test("a sub-agent can't read secrets in the user's folder", async () => {
+    const copy = mkdtempSync(join(tmpdir(), "jig-copy-"));
+    // outside /tmp, which the sandbox hides anyway
+    const parent = join(import.meta.dir, "../evals/results");
+    mkdirSync(parent, { recursive: true });
+    const user = mkdtempSync(join(parent, "user-"));
+    writeFileSync(join(user, ".env"), "KEY=canary");
+    writeFileSync(join(user, "a.txt"), "plain");
+    try {
+      const result = await bashTool.execute(
+        { command: `cat ${user}/a.txt ${user}/.env` },
+        makeCtx({
+          permissions: {
+            allowList: [],
+            projectRoot: copy,
+            mappedFrom: user,
+            sandbox: true,
+            network: false,
+          },
+        }),
+      );
+      expect(result.stdout).toBe("plain");
+    } finally {
+      rmSync(user, { recursive: true });
+    }
   });
 
   // in a worktree .git is a file pointing to the main repo

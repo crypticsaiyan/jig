@@ -51,6 +51,7 @@ export const bashTool: Tool<
                 command,
                 ctx.permissions.projectRoot,
                 ctx.permissions.network,
+                { mappedFrom: ctx.permissions.mappedFrom },
               ),
               options,
             )
