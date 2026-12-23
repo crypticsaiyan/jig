@@ -195,6 +195,88 @@ describe.skipIf(!available)("inside bwrap", () => {
     }
   });
 
+  describe("home folder", () => {
+    // a fake home needs a fresh process: HOME is read at startup
+    async function inHome(
+      home: string,
+      project: string,
+      command: string,
+      options = {},
+    ) {
+      const code = `import { sandboxArgs } from "${join(import.meta.dir, "../src/sandbox/bwrap")}";
+console.log(JSON.stringify(sandboxArgs(${JSON.stringify(command)}, ${JSON.stringify(project)}, false, ${JSON.stringify(options)})));`;
+      const env = { ...process.env, HOME: home };
+      const { stdout } = await execFileAsync("bun", ["-e", code], { env });
+      return execFileAsync("bwrap", JSON.parse(stdout), { env }).then(
+        (r) => ({ code: 0, out: r.stdout.trim() }),
+        (e) => ({ code: e.code as number, out: String(e.stdout).trim() }),
+      );
+    }
+    function fakeHome() {
+      const home = mkdtempSync(join(tmpdir(), "jig-home-"));
+      const file = (path: string, text: string) => {
+        mkdirSync(join(home, path, ".."), { recursive: true });
+        writeFileSync(join(home, path), text);
+      };
+      file("other-app/.env", "KEY=canary");
+      file(".some-tool/token", "canary");
+      file(".config/jig/mcp.json", "canary");
+      file(".cargo/bin/tool", "tool");
+      file(".cargo/credentials.toml", "canary");
+      file("work/repo/packages/api/a.txt", "api");
+      file("work/repo/shared.txt", "shared");
+      file("work/repo/.env", "KEY=canary");
+      return home;
+    }
+
+    test("only the project's repo and toolchains are visible", async () => {
+      const home = fakeHome();
+      const repo = join(home, "work/repo");
+      await execFileAsync("git", ["init", "-q"], { cwd: repo });
+      const project = join(repo, "packages/api"); // jig started in a subfolder
+      const all = await inHome(home, project, `grep -rs canary ${home}`);
+      expect(all.out).toBe("");
+      const seen = await inHome(
+        home,
+        project,
+        "cat a.txt ../../shared.txt ~/.cargo/bin/tool && git rev-parse --show-toplevel",
+      );
+      expect(seen).toEqual({ code: 0, out: `apisharedtool${repo}` });
+    });
+
+    test("writes to home fail, writes to the project land", async () => {
+      const home = fakeHome();
+      const project = join(home, "work/repo");
+      expect((await inHome(home, project, "echo x > ~/x")).code).not.toBe(0);
+      expect((await inHome(home, project, "echo x > new.txt")).code).toBe(0);
+      expect(existsSync(join(project, "new.txt"))).toBe(true);
+    });
+
+    test("a dotfiles repo in home doesn't bring home back", async () => {
+      const home = fakeHome();
+      await execFileAsync("git", ["init", "-q"], { cwd: home });
+      const result = await inHome(
+        home,
+        join(home, "work/repo"),
+        `grep -rs canary ${home}`,
+      );
+      expect(result.out).toBe("");
+    });
+
+    test("a script an MCP server names is visible with its folder", async () => {
+      const home = fakeHome();
+      const command = `cat ${home}/other-app/server.js ${home}/other-app/.env`;
+      const script = join(home, "other-app/server.js");
+      writeFileSync(script, "server");
+      const project = join(home, "work/repo");
+      expect((await inHome(home, project, command)).out).toBe("");
+      const named = await inHome(home, project, command, {
+        readable: [script],
+      });
+      expect(named.out).toBe("server"); // its .env stays hidden
+    });
+  });
+
   // in a worktree .git is a file pointing to the main repo
   test("commands run in a git worktree and can't repoint its .git", async () => {
     const repo = mkdtempSync(join(tmpdir(), "jig-repo-"));

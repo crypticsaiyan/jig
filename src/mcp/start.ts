@@ -1,9 +1,9 @@
 // starts each MCP server, in the sandbox unless a global config says otherwise
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { sandboxArgs } from "../sandbox/bwrap";
 import { startProxy } from "../sandbox/proxy";
 import type { Tool } from "../tool/types";
@@ -61,6 +61,7 @@ async function spawnServer(
     ...(proxySocket ? { proxySocket } : {}),
     env,
     cacheDir,
+    readable: [command, ...args].filter((p) => isAbsolute(p) && existsSync(p)),
   });
   return {
     proc: spawn("bwrap", bwrap, { stdio: "pipe" }),

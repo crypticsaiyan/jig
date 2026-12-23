@@ -1,11 +1,18 @@
 // bubblewrap argv for running one bash command in a sandbox:
-// whole filesystem read-only, project and /tmp writable, secrets and env hidden, no network
+// filesystem read-only, project and /tmp writable, home, secrets and env hidden, no network
 
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { SANDBOX } from "../config";
+import {
+  isWithin,
+  namedPaths,
+  realHomes,
+  repoAround,
+  toolchains,
+} from "./home";
 import { isSensitive } from "../permission/path";
 import { PROTECTED } from "../permission/policy";
 
@@ -106,7 +113,8 @@ export type SandboxOptions = {
   proxySocket?: string; // a proxy with its own allowed domains (MCP servers)
   env?: Record<string, string>; // added after the env is cleared
   cacheDir?: string; // kept between runs, mounted at /tmp/cache
-  mappedFrom?: string | undefined; // sub-agent: the user's folder, whose secrets stay visible otherwise
+  mappedFrom?: string | undefined; // sub-agent: the user's folder, mounted read-only
+  readable?: string[]; // paths an MCP server's own command names
 };
 
 export function sandboxArgs(
@@ -116,14 +124,29 @@ export function sandboxArgs(
   options: SandboxOptions = {},
 ): string[] {
   // $HOME and the real home differ if HOME was changed
-  const homes = new Set([homedir(), REAL_HOME ?? homedir()]);
-  const secretsInHome = [...homes]
+  const homes = realHomes([homedir(), REAL_HOME ?? homedir()]);
+  const secretsInHome = homes
     .flatMap((home) => SANDBOX.maskedHome.map((p) => join(home, p)))
     .filter((p) => existsSync(p));
 
-  const secretsInProject = [projectRoot, options.mappedFrom].flatMap((dir) =>
-    dir ? findSecrets(dir) : [],
-  );
+  const folders = options.mappedFrom
+    ? [projectRoot, options.mappedFrom]
+    : [projectRoot];
+  const repos = folders.map((dir) => repoAround(dir, homes));
+  const named = namedPaths(options.readable ?? [], homes);
+  const readable = [
+    ...toolchains(homes),
+    ...named,
+    ...repos.flatMap(({ top, gitDir }) => [top, gitDir]),
+    options.mappedFrom,
+  ].filter((p) => p !== undefined);
+  // a home inside the project (jig started in ~ or above) can't be hidden
+  const hiddenHomes = homes.filter((home) => !isWithin(projectRoot, home));
+
+  const searched = [...folders.map((dir, i) => repos[i]?.top ?? dir), ...named];
+  const secretsInProject = [
+    ...new Set(searched.flatMap((path) => findSecrets(path))),
+  ].filter((p) => !options.readable?.includes(p)); // named on purpose
 
   makeProtectedDirs(projectRoot);
   const protectedPaths = PROTECTED.map((p) => join(projectRoot, p)).filter(
@@ -143,9 +166,13 @@ export function sandboxArgs(
     ["--dev", "/dev"],
     ["--proc", "/proc"],
     ["--tmpfs", "/tmp"], // private, writable, thrown away after
+    ...hiddenHomes.map((home) => ["--tmpfs", home]),
+    ...readable.map((p) => ["--ro-bind", p, p]),
     ["--bind", projectRoot, projectRoot], // project writable
     ...protectedPaths.map((p) => ["--ro-bind", p, p]),
     ...[...secretsInHome, ...secretsInProject].map(mask),
+    // so a write to home fails instead of vanishing with the command
+    ...hiddenHomes.map((home) => ["--remount-ro", home]),
     ["--unshare-net"], // no network
     ["--unshare-pid"],
     ["--die-with-parent"],
