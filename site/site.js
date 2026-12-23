@@ -1,3 +1,21 @@
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+let spreading;
+// runs change(), its result spreading out in a circle from the element
+function spreadFrom(element, change) {
+  if (!document.startViewTransition || calm.matches) return change();
+  const box = element.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  const reach = Math.hypot(
+    Math.max(x, innerWidth - x),
+    Math.max(y, innerHeight - y),
+  );
+  root.style.setProperty("--spread-at", `${x}px ${y}px`);
+  root.style.setProperty("--spread-reach", `${reach}px`);
+  spreading = document.startViewTransition(change);
+}
+
 // theme picker (landing page)
 const picker = document.querySelector(".themes");
 if (picker) {
@@ -10,12 +28,24 @@ if (picker) {
     button.type = "button";
     button.textContent = name;
     button.onclick = () => {
-      applyTheme(name);
       saveTheme(name);
-      mark(name);
+      spreadFrom(button, () => {
+        applyTheme(name);
+        mark(name);
+      });
     };
     picker.append(button);
   }
+  // mid-spread the page gets no clicks, only the root does: end it and pass the click on
+  root.addEventListener("click", async (event) => {
+    if (event.target !== root || !spreading) return;
+    spreading.skipTransition();
+    await spreading.finished;
+    document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest(".themes button")
+      ?.click();
+  });
   const saved = savedTheme();
   mark(Object.hasOwn(themes, saved ?? "") ? saved : "Ivory");
   picker.hidden = false;
@@ -39,8 +69,6 @@ if (navigator.clipboard)
     };
     pre.before(button);
   }
-
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 // rows of characters to an svg, one block per character
 function draw(rows, colors, extra = "") {

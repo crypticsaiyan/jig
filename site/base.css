@@ -61,6 +61,24 @@ a:hover {
   outline-offset: 3px;
 }
 
+/* a new theme spreads over the old one from its button, see spreadFrom() */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: spread 0.6s ease-in-out both;
+}
+@keyframes spread {
+  from {
+    clip-path: circle(0 at var(--spread-at));
+  }
+  to {
+    clip-path: circle(var(--spread-reach) at var(--spread-at));
+  }
+}
+
 /* Jay, the mascot */
 .jay {
   flex: none;
