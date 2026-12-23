@@ -91,7 +91,16 @@ export interface LoopEvents {
     depth: number,
     parentId?: string,
   ) => void;
+  onCompactStart?: () => void;
+  // undefined: there was nothing to summarize
+  onCompactEnd?: (compaction?: Compaction) => void;
 }
+
+export type Compaction = {
+  messages: number; // newly summarized
+  tokensBefore: number;
+  tokensAfter: number; // estimate: the next model call has the real count
+};
 
 export interface LoopState {
   messages: AgentMessage[]; // raw history, no system prompt

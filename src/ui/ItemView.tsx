@@ -3,7 +3,7 @@ import { Box } from "ink";
 import { Banner } from "./Banner";
 import type { Item } from "./types";
 import type { ToolResult } from "./summarize";
-import { MiniMascot, useMascotFits } from "./Mascot";
+import { MiniMascot, TinyMascot, useMascotFits } from "./Mascot";
 import { SubagentLine } from "./SubagentLine";
 import { Markdown } from "./Markdown";
 import { fade, userStyle, useTheme } from "./theme";
@@ -18,6 +18,7 @@ const toolLabels = new Map([
   ["web_search", "Search web"],
   ["web_fetch", "Fetch page"],
   ["subagent", "Subagent"],
+  ["compact", "Compact context"],
 ]);
 
 function MarkedMessage({
@@ -85,6 +86,7 @@ export function ToolLine({
     status ?? (ok === undefined ? "Running" : ok ? "Done" : "Failed");
   const indent = Math.min(depth * 2, Math.max(0, Math.min(width - 24, 8)));
   const toolName = toolLabels.get(name) ?? name;
+  const fits = useMascotFits(width - indent);
 
   return (
     <Box
@@ -108,6 +110,9 @@ export function ToolLine({
       ) : (
         <>
           <Box gap={1}>
+            {name === "compact" && fits && (
+              <TinyMascot mood={ok ? "idle" : "dance"} color={color} />
+            )}
             <Box flexGrow={1} minWidth={0}>
               <Text wrap="truncate-end" bold>
                 {toolName}

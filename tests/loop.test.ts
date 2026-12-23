@@ -238,6 +238,37 @@ describe("runLoop", () => {
     expect(events).toEqual(["start echo 0", "result echo 0"]);
   });
 
+  test("compaction reports what it summarized and freed", async () => {
+    const log: unknown[] = [];
+    const old: AgentMessage[] = [
+      { type: "user", content: "x".repeat(3200) },
+      { type: "assistant", content: "ok" },
+    ];
+    await runLoop(
+      input({
+        complete: scripted([reply("short summary"), reply("done")]),
+        config: { ...testConfig, contextWindow: 1000, pruneRatio: 2 },
+        state: {
+          messages: old,
+          view: old,
+          summary: { type: "assistant", content: "" },
+          summarizedUpTo: -1,
+          lastPromptTokens: 950,
+        },
+        ctx: makeCtx({
+          events: {
+            onCompactStart: () => log.push("start"),
+            onCompactEnd: (compaction) => log.push(compaction),
+          },
+        }),
+      }),
+    );
+    expect(log).toEqual([
+      "start",
+      { messages: 1, tokensBefore: 950, tokensAfter: 157 },
+    ]);
+  });
+
   test("keeps prior state and appends the new turn", async () => {
     const first = await runLoop(input({ complete: scripted([reply("one")]) }));
     const second = await runLoop(

@@ -1,5 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { UI } from "../config";
+import type { Compaction } from "../loop/types";
+import { formatTokens } from "./StatusBar";
 
 export type ToolResult = {
   ok: boolean;
@@ -26,6 +28,18 @@ export function summarizeArgs(raw: string): string {
   } catch {
     return "";
   }
+}
+
+export function summarizeCompaction(
+  { messages, tokensBefore, tokensAfter }: Compaction,
+  contextWindow: number,
+): { summary: string; detail: string } {
+  const percent = (tokens: number) =>
+    `${Math.round((tokens / contextWindow) * 100)}%`;
+  return {
+    summary: `Summarized ${messages} earlier ${messages === 1 ? "message" : "messages"}`,
+    detail: `ctx ${percent(tokensBefore)} → ~${percent(tokensAfter)} (${formatTokens(tokensBefore)} → ~${formatTokens(tokensAfter)})`,
+  };
 }
 
 // failed tool calls, denied calls, and bash commands with a non-zero exit code

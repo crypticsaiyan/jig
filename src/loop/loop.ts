@@ -86,6 +86,7 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
       return finish("max_iterations");
     }
 
+    const fullView = lastMessageView;
     // prune past pruneRatio of the context window
     if (lastPromptTokens >= cfg.contextWindow * cfg.pruneRatio) {
       const pruned = prune(
@@ -102,6 +103,7 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
 
     // compact past compactionRatio of the context window
     if (lastPromptTokens >= cfg.contextWindow * cfg.compactionRatio) {
+      ctx.events?.onCompactStart?.();
       try {
         const summaryResult = await compact(
           previousSummary,
@@ -115,12 +117,21 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
         if (summaryResult) {
           const [summary, summarizedUpTo, compactionStats] = summaryResult;
           lastMessageView = buildMsgView(summary, summarizedUpTo, messages);
+          const freed =
+            estimateTokens(fullView) - estimateTokens(lastMessageView);
+          ctx.events?.onCompactEnd?.({
+            messages: summarizedUpTo - previousSummarizedUpTo,
+            tokensBefore: lastPromptTokens,
+            tokensAfter: Math.max(0, Math.round(lastPromptTokens - freed)),
+          });
 
           previousSummary = summary;
           previousSummarizedUpTo = summarizedUpTo;
 
           tokensUsed += compactionStats.totalTokens;
           spend(ctx.budget, compactionStats);
+        } else {
+          ctx.events?.onCompactEnd?.();
         }
       } catch (error) {
         if (ctx.signal.aborted) return finish("interrupted");

@@ -4,7 +4,11 @@ import type { Item } from "./types";
 import type { SystemMessage } from "../provider";
 import type { CompleteStreamFunc } from "../provider/types";
 import type { CatalogModel } from "../provider/model";
-import { summarizeArgs, summarizeResult } from "./summarize";
+import {
+  summarizeArgs,
+  summarizeCompaction,
+  summarizeResult,
+} from "./summarize";
 import { ItemView } from "./ItemView";
 import {
   optionsFor,
@@ -843,6 +847,34 @@ export function App({
             },
             onToolResult: (call, result, _depth, parentId) => {
               finishTool(call.toolCallId, result, parentId);
+            },
+            onCompactStart: () =>
+              updateLiveTools([
+                ...liveToolsRef.current,
+                {
+                  id: "compact",
+                  name: "compact",
+                  summary: "Summarizing earlier messages",
+                  depth: 0,
+                },
+              ]),
+            onCompactEnd: (compaction) => {
+              updateLiveTools(
+                liveToolsRef.current.filter((t) => t.id !== "compact"),
+              );
+              if (!compaction) return;
+              const item: Item = {
+                id: nextId++,
+                kind: "tool",
+                name: "compact",
+                depth: 0,
+                ok: true,
+                ...summarizeCompaction(
+                  compaction,
+                  runtimeRef.current.config.contextWindow,
+                ),
+              };
+              setItems((prev) => [...prev, item]);
             },
           },
         },
