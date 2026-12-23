@@ -558,7 +558,10 @@ export function App({
   // /undo and /redo: files and conversation together
   async function rewind(command: "/undo" | "/redo") {
     if (!checkpoints) {
-      push("error", "undo needs git installed");
+      push(
+        "error",
+        "/undo is off here: it needs git, and a project folder rather than your home folder",
+      );
       return;
     }
     updateRunning(true);
@@ -857,7 +860,9 @@ export function App({
     }
 
     if (key.ctrl && char === "c") {
-      if (runningRef.current) abortRef.current?.abort();
+      const turn = abortRef.current?.signal;
+      // a second Ctrl+C quits even if the turn won't stop
+      if (runningRef.current && !turn?.aborted) abortRef.current?.abort();
       else exit(fullscreen ? items : undefined);
       return;
     }

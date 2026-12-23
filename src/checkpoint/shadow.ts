@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
+import { CHECKPOINT } from "../config";
+import { isWithin, realHomes } from "../sandbox/home";
 import { git } from "../util/git";
 
 // never snapshotted: dependencies, jig's folder (the session file is added by name),
@@ -29,7 +31,12 @@ function shadowDir(root: string): string {
 }
 
 // git on the shadow repo, with the project as its files; user hooks and signing off
-function shadow(root: string, args: string[], check = true) {
+function shadow(
+  root: string,
+  args: string[],
+  check = true,
+  signal?: AbortSignal,
+) {
   return git(
     [
       `--git-dir=${shadowDir(root)}`,
@@ -41,7 +48,7 @@ function shadow(root: string, args: string[], check = true) {
       ...args,
     ],
     root,
-    { check },
+    { check, ...(signal && { signal }) },
   );
 }
 
@@ -63,8 +70,12 @@ async function ensureShadow(root: string) {
 
 // stages the project as it is now, plus this chat's session file only,
 // so a restore never touches another chat's session
-async function stageAll(root: string, sessionFile: string) {
-  await shadow(root, ["add", "-A", "--", "."]);
+async function stageAll(
+  root: string,
+  sessionFile: string,
+  signal?: AbortSignal,
+) {
+  await shadow(root, ["add", "-A", "--", "."], true, signal);
   await shadow(root, [
     "rm",
     "-r",
@@ -77,13 +88,37 @@ async function stageAll(root: string, sessionFile: string) {
     await shadow(root, ["add", "-f", "--", relative(root, sessionFile)]);
 }
 
+// home, or a folder above it: a snapshot would copy everything the user has,
+// and /undo would roll back files that have nothing to do with jig
+export function holdsHome(root: string): boolean {
+  const real = realpathSync(root);
+  return realHomes([homedir()]).some((home) => isWithin(real, home));
+}
+
+export class SnapshotTooSlow extends Error {}
+
 // returns the snapshot's id
 export async function snapshot(
   root: string,
   sessionFile: string,
+  signal?: AbortSignal,
 ): Promise<string> {
   await ensureShadow(root);
-  await stageAll(root, sessionFile);
+  const timeout = AbortSignal.timeout(CHECKPOINT.timeoutMs);
+  try {
+    await stageAll(
+      root,
+      sessionFile,
+      signal ? AbortSignal.any([signal, timeout]) : timeout,
+    );
+  } catch (error) {
+    if (signal?.aborted) throw new Error("cancelled");
+    if (timeout.aborted)
+      throw new SnapshotTooSlow(
+        `this folder is too big to snapshot in ${CHECKPOINT.timeoutMs / 1000}s, so /undo is off until you restart jig`,
+      );
+    throw error;
+  }
   await shadow(root, [
     "-c",
     "user.name=jig",

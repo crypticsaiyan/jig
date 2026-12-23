@@ -3,7 +3,7 @@ import type { CompleteStreamFunc } from "../provider/types";
 import type { Asker, PermSession } from "../permission/types";
 import type { Session } from "../session";
 import { saveSession, sessionPath } from "../session/store";
-import { snapshot } from "../checkpoint/shadow";
+import { snapshot, SnapshotTooSlow } from "../checkpoint/shadow";
 import type { Registry } from "../tool/types";
 import { TOOLS, UI } from "../config";
 import { runLoop } from "./loop";
@@ -33,6 +33,8 @@ export type TurnResult = {
   checkpointError?: string; // the turn ran, but /undo can't go back past it
 };
 
+let tooSlow = false; // this run's folder; don't wait for the timeout every turn
+
 // one user message: run the loop, update the session, save it
 export async function runTurn(
   text: string,
@@ -50,16 +52,18 @@ export async function runTurn(
     cacheWriteTokens: 0,
   };
   let checkpointError: string | undefined;
-  if (deps.checkpoints) {
+  if (deps.checkpoints && !tooSlow) {
     try {
       const id = await snapshot(
         deps.permissions.projectRoot,
         sessionPath(session),
+        io.signal,
       );
       session.checkpoints = [...(session.checkpoints ?? []), id];
       session.undone = []; // a new turn ends the redo chain
     } catch (error) {
-      checkpointError = String(error);
+      tooSlow = error instanceof SnapshotTooSlow;
+      checkpointError = error instanceof Error ? error.message : String(error);
       session.checkpoints = [];
       session.undone = [];
     }

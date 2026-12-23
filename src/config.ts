@@ -79,6 +79,11 @@ export const UI = {
   liveDoneChildren: 3, // finished calls shown under a running sub-agent
 };
 
+// snapshots for /undo
+export const CHECKPOINT = {
+  timeoutMs: 15_000, // slower than this: the folder is too big, go on without /undo
+};
+
 // bash sandbox (bubblewrap)
 export const SANDBOX = {
   // hidden inside the sandbox (relative to the home folder)

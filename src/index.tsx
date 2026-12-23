@@ -14,7 +14,7 @@ import { CONFIG, PATHS, PROVIDER, SANDBOX } from "./config";
 import { localTools, createRegistry } from "./tool";
 import { createSubagentTool } from "./agent/subagent";
 import { isGitRepo } from "./agent/worktree";
-import { canSnapshot } from "./checkpoint/shadow";
+import { canSnapshot, holdsHome } from "./checkpoint/shadow";
 import { completeStream, withRetry } from "./provider";
 import { runHeadless } from "./headless";
 import type { PermSession } from "./permission/types";
@@ -234,7 +234,12 @@ if (pIndex !== -1) {
 }
 
 const initialTheme = await loadTheme();
-const checkpoints = await canSnapshot();
+const inHome = holdsHome(process.cwd());
+if (inHome)
+  notice(
+    "You started jig in your home folder, so /undo is off and commands are slow. Start it inside a project instead.",
+  );
+const checkpoints = !inHome && (await canSnapshot());
 startRawMode();
 const ui = render(
   <App
@@ -264,3 +269,5 @@ if (fullscreen && Array.isArray(transcript)) {
   );
   if (output.trim()) process.stdout.write(output + "\n");
 }
+// a turn that ignored Ctrl+C must not keep the process alive
+process.exit(0);

@@ -20,7 +20,13 @@ export async function git(
     input,
     check = true,
     env,
-  }: { input?: string; check?: boolean; env?: Record<string, string> } = {},
+    signal,
+  }: {
+    input?: string;
+    check?: boolean;
+    env?: Record<string, string>;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   let result: { stdout: string; stderr: string; code: number };
   try {
@@ -28,6 +34,7 @@ export async function git(
       cwd,
       ...(env && { env: { ...process.env, ...env } }),
       maxBuffer: TOOLS.bashMaxBufferBytes,
+      ...(signal && { signal }),
     });
     running.child.stdin?.end(input); // patch for git apply, else just closed
     const { stdout, stderr } = await running;
