@@ -116,23 +116,27 @@ export async function restore(
     "--cached",
     "--name-only",
     "--no-renames",
+    "-z",
     id,
   ]);
+  const session = relative(root, sessionFile);
+  const files = stdout.split("\0").filter((file) => file && file !== session);
   // also deletes files that didn't exist at the snapshot; .jig is left alone,
   // since git would delete the session file and its folder once empty
-  await shadow(root, [
-    "restore",
-    `--source=${id}`,
-    "--staged",
-    "--worktree",
-    "--",
-    ".",
-    ":(exclude).jig",
-  ]);
-  const session = relative(root, sessionFile);
+  if (files.length) {
+    await shadow(root, [
+      "restore",
+      `--source=${id}`,
+      "--staged",
+      "--worktree",
+      "--",
+      ".",
+      ":(exclude).jig",
+    ]);
+  }
   const saved = await shadow(root, ["show", `${id}:${session}`], false);
   return {
-    files: stdout.split("\n").filter((f) => f && f !== session),
+    files,
     session: saved.code === 0 ? saved.stdout : undefined,
   };
 }

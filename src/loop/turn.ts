@@ -60,6 +60,8 @@ export async function runTurn(
       session.undone = []; // a new turn ends the redo chain
     } catch (error) {
       checkpointError = String(error);
+      session.checkpoints = [];
+      session.undone = [];
     }
   }
 

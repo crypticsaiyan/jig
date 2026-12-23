@@ -174,4 +174,79 @@ console.log(JSON.stringify({ chatA: existsSync(sessionPath(a)) }));
     );
     expect(result).toEqual({ chatA: true });
   });
+
+  test("undo and redo work with a conversation-only turn in an empty project", async () => {
+    const root = mkdtempSync(join(tmpdir(), "jig-cp-empty-"));
+    const home = mkdtempSync(join(tmpdir(), "jig-cp-home-"));
+    const result = await inProject(
+      root,
+      home,
+      `
+import { snapshot } from "${SRC}/checkpoint/shadow";
+import { redoTurn, undoTurn } from "${SRC}/checkpoint/undo";
+import { createSession, sessionPath } from "${SRC}/session/store";
+const root = process.cwd();
+const session = createSession("hello");
+session.checkpoints = [await snapshot(root, sessionPath(session))];
+const messages = [{ type: "user", content: "hello" }];
+session.state = { messages, view: messages, summary: { type: "assistant", content: "" }, summarizedUpTo: -1, lastPromptTokens: 0 };
+const undone = await undoTurn(session, root);
+const redone = await redoTurn(undone.session, root);
+console.log(JSON.stringify({
+  files: [...undone.files, ...redone.files],
+  afterUndo: undone.session.state?.messages ?? [],
+  afterRedo: redone.session.state?.messages,
+}));
+`,
+    );
+    expect(result).toEqual({
+      files: [],
+      afterUndo: [],
+      afterRedo: [{ type: "user", content: "hello" }],
+    });
+  });
+
+  test("a failed checkpoint blocks rewinding past the unsnapshotted turn", async () => {
+    const { root, home } = await project();
+    const result = await inProject(
+      root,
+      home,
+      `
+import { readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { snapshot } from "${SRC}/checkpoint/shadow";
+import { redoTurn, undoTurn } from "${SRC}/checkpoint/undo";
+import { runTurn } from "${SRC}/loop/turn";
+import { createSession, loadLatestSession, sessionPath } from "${SRC}/session/store";
+import { makeCtx, reply, scripted, systemPrompt, testConfig } from "${SRC}/../tests/helpers";
+const root = process.cwd();
+const session = createSession("");
+const id = await snapshot(root, sessionPath(session));
+session.checkpoints = [id];
+session.undone = [id];
+const dir = join(homedir(), ".cache", "jig", "checkpoints");
+writeFileSync(join(dir, readdirSync(dir)[0], "index.lock"), "test fixture");
+const ctx = makeCtx();
+const result = await runTurn("hello", session, {
+  complete: scripted([reply("done")]), systemPrompt, config: testConfig,
+  tools: { specs: [], run: async () => "", parallelGroup: () => undefined },
+  permissions: ctx.permissions, checkpoints: true,
+}, { asker: ctx.asker, signal: ctx.signal, events: {} });
+const saved = await loadLatestSession();
+console.log(JSON.stringify({
+  checkpointFailed: Boolean(result.checkpointError),
+  reply: saved.state.messages.at(-1).content,
+  canUndo: Boolean(await undoTurn(saved, root)),
+  canRedo: Boolean(await redoTurn(saved, root)),
+}));
+`,
+    );
+    expect(result).toEqual({
+      checkpointFailed: true,
+      reply: "done",
+      canUndo: false,
+      canRedo: false,
+    });
+  });
 });
