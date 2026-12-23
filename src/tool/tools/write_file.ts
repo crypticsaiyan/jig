@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { Tool } from "../types";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
+import { resolvePath } from "../../permission/path";
 
 export const fileWrite: Tool<
   { path: z.ZodString; content: z.ZodString },
@@ -18,7 +19,7 @@ export const fileWrite: Tool<
   execute: async ({ path, content }, ctx) => {
     try {
       // relative to this agent's project, which isn't jig's folder for a worktree agent
-      const file = resolve(ctx.permissions.projectRoot, path);
+      const file = resolvePath(path, ctx.permissions);
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, content, { encoding: "utf-8", flag: "wx" }); // wx: fail with EEXIST if the file already exists (atomic check and create)
       return {

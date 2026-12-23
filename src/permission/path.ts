@@ -4,7 +4,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { matchesAny } from "./allowlist";
 import { NOT_SENSITIVE, PROTECTED, SENSITIVE } from "./policy";
-import type { PermDecision } from "./types";
+import type { PermDecision, PermSession } from "./types";
 
 export function isSensitive(absolutePath: string): boolean {
   const name = basename(absolutePath);
@@ -37,6 +37,26 @@ function realTarget(absolute: string): string | undefined {
   }
 }
 
+function isInside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel !== ".." && !rel.startsWith(".." + sep);
+}
+
+// used by both the check and the file tools, so they always mean the same file
+export function resolvePath(
+  rawPath: string,
+  { projectRoot, mappedFrom }: PermSession,
+): string {
+  const absolute = resolve(projectRoot, rawPath);
+  if (
+    mappedFrom === undefined ||
+    isInside(projectRoot, absolute) ||
+    !isInside(mappedFrom, absolute)
+  )
+    return absolute;
+  return join(projectRoot, relative(mappedFrom, absolute));
+}
+
 function isProtected(rel: string): boolean {
   if (rel === ".git") return true; // a worktree's pointer file
   return PROTECTED.some((p) => rel === p || rel.startsWith(p + sep));
@@ -53,8 +73,8 @@ export function checkPath(
   if (target === undefined) return "always-ask";
   if (isSensitive(absolute) || isSensitive(target)) return "always-ask";
   const rel = relative(realTarget(projectRoot) ?? projectRoot, target);
-  const insideRoot = rel !== ".." && !rel.startsWith(".." + sep);
-  if (!insideRoot) return "always-ask";
+  if (!isInside(realTarget(projectRoot) ?? projectRoot, target))
+    return "always-ask";
   if (access === "write" && isProtected(rel)) return "always-ask";
   return "allowed";
 }

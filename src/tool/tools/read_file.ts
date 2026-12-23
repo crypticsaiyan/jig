@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { resolvePath } from "../../permission/path";
 import z from "zod";
 import type { Tool } from "../types";
 import { TOOLS } from "../../config";
@@ -37,7 +37,7 @@ export const fileRead: Tool<
   execute: async ({ path, offset = 0, limit = DEFAULT_LIMIT }, ctx) => {
     try {
       // worktree's abs path
-      const file = resolve(ctx.permissions.projectRoot, path);
+      const file = resolvePath(path, ctx.permissions);
       const content = await readFile(file, "utf-8");
       const lines = content.split("\n");
       const output = lines.slice(offset, offset + limit).join("\n");

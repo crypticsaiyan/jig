@@ -57,6 +57,7 @@ export function createSubagentTool(
     ...(deps.worktree && { isolated: true }),
     getPermissionKey: () => undefined, // the child's own tool calls still ask
     execute: async ({ prompt }, ctx) => {
+      const { projectRoot } = ctx.permissions;
       // runs the child loop in folder root (the user's, or its worktree)
       const run = (root: string, note: string) =>
         runLoop({
@@ -75,7 +76,11 @@ export function createSubagentTool(
           tools: deps.tools,
           ctx: {
             ...ctx,
-            permissions: { ...ctx.permissions, projectRoot: root },
+            permissions: {
+              ...ctx.permissions,
+              projectRoot: root,
+              ...(root !== projectRoot && { mappedFrom: projectRoot }),
+            },
             depth: ctx.depth + 1,
             parentId: ctx.callId,
             events: {

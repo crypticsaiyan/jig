@@ -11,6 +11,8 @@ import type {
   ProviderResponse,
 } from "../src/provider/types";
 import { createRegistry } from "../src/tool";
+import { fileRead } from "../src/tool/tools/read_file";
+import { fileWrite } from "../src/tool/tools/write_file";
 import type { Tool } from "../src/tool/types";
 import {
   callTool,
@@ -118,6 +120,56 @@ const worktreeCount = (root: string) =>
   sh(["git", "worktree", "list"], root).trim().split("\n").length;
 
 describe("sub-agents in worktrees", () => {
+  test("absolute project paths use the copy without asking; outside and secrets still ask", async () => {
+    const root = repo();
+    const outside = join(repo(), "f.txt");
+    const calls = [
+      ["read_file", { path: join(root, "f.txt") }],
+      ["write_file", { path: join(root, "new.txt"), content: "new" }],
+      ["read_file", { path: join(root, ".env") }],
+      ["read_file", { path: outside }],
+      ["read_file", { path: `${root}-other/f.txt` }],
+    ] as const;
+    let step = 0;
+    let landedEarly = true;
+    let contents = "";
+    const child: CompleteStreamFunc = async (messages) => {
+      if (step === 1) contents = String(messages.at(-1)?.content);
+      if (step === 2) landedEarly = existsSync(join(root, "new.txt"));
+      const next = calls[step++];
+      return next ? callTool(next[0], next[1]) : reply("done");
+    };
+    const asked: string[] = [];
+    const tool = createSubagentTool({
+      complete: child,
+      config: { ...testConfig, maxIterations: 10 },
+      tools: createRegistry([fileRead, fileWrite]),
+      systemPrompt,
+      worktree: true,
+    });
+    await tool.execute(
+      { prompt: "go" },
+      makeCtx({
+        permissions: {
+          allowList: [],
+          projectRoot: root,
+          sandbox: false,
+          network: false,
+        },
+        asker: async (key) => {
+          asked.push(key.value);
+          return "deny";
+        },
+      }),
+    );
+    expect(contents).toContain("a\\nb\\nc");
+    expect(asked).toHaveLength(3);
+    expect(asked[0]).toEndWith("/.env");
+    expect(asked.slice(1)).toEqual([outside, `${root}-other/f.txt`]);
+    expect(landedEarly).toBe(false); // written to the copy, merged at the end
+    expect(readFileSync(join(root, "new.txt"), "utf-8")).toBe("new");
+  });
+
   test("the child's prompt names its worktree, not the user's folder", async () => {
     const root = repo();
     childPrompts.length = 0;

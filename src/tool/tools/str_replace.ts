@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Tool } from "../types";
 import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { resolvePath } from "../../permission/path";
 
 export const strReplace: Tool<
   { path: z.ZodString; oldString: z.ZodString; newString: z.ZodString },
@@ -21,7 +21,7 @@ export const strReplace: Tool<
   execute: async ({ path, oldString, newString }, ctx) => {
     try {
       // worktree abs path
-      const file = resolve(ctx.permissions.projectRoot, path);
+      const file = resolvePath(path, ctx.permissions);
       let content = "";
 
       content = await readFile(file, "utf-8");

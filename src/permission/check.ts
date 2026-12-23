@@ -1,10 +1,9 @@
 // one tool call: build its key, decide, ask the user if needed, remember "allow always"
 
-import { resolve } from "node:path";
 import type { Tool } from "../tool/types";
 import { matchesAny, ruleFor } from "./allowlist";
 import { checkCommand, checkSandboxed } from "./command";
-import { checkEdit, checkPath } from "./path";
+import { checkEdit, checkPath, resolvePath } from "./path";
 import type {
   Allowed,
   Asker,
@@ -18,7 +17,7 @@ import type {
 function permissionKey(
   tool: Tool<any, unknown>,
   args: any,
-  projectRoot: string,
+  permissions: PermSession,
 ): PermKey | undefined {
   const key = tool.getPermissionKey(args);
   if (
@@ -28,7 +27,7 @@ function permissionKey(
     key.kind === "mcp"
   )
     return key;
-  return { ...key, value: resolve(projectRoot, key.value) };
+  return { ...key, value: resolvePath(key.value, permissions) };
 }
 
 // what the rules say, before anyone is asked
@@ -70,7 +69,7 @@ export async function checkPermission(
   permissions: PermSession,
   asker: Asker,
 ): Promise<Allowed> {
-  const key = permissionKey(tool, args, permissions.projectRoot);
+  const key = permissionKey(tool, args, permissions);
   if (key === undefined) return { ok: true };
 
   const decision = decide(key, permissions);

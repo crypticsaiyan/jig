@@ -10,6 +10,7 @@ export type AskDecision = Exclude<PermDecision, "allowed">;
 export type PermSession = {
   allowList: RegExp[];
   projectRoot: string;
+  mappedFrom?: string; // sub-agent: the user's folder its copy stands in for
   sandbox: boolean;
   network: boolean;
 };
