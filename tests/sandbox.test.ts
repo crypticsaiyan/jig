@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
+  symlinkSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -16,6 +17,7 @@ import { SANDBOX } from "../src/config";
 import {
   sandboxArgs,
   sandboxAvailable,
+  sandboxProblem,
   socatAvailable,
 } from "../src/sandbox/bwrap";
 import { isAllowedHost, startProxy } from "../src/sandbox/proxy";
@@ -193,6 +195,29 @@ describe.skipIf(!available)("inside bwrap", () => {
     } finally {
       rmSync(user, { recursive: true });
     }
+  });
+
+  test("runs when HOME is a folder inside the real home", async () => {
+    const home = mkdtempSync(join(import.meta.dir, "tmp-home-"));
+    try {
+      const code = `
+const { sandboxArgs, sandboxProblem } = await import("${join(import.meta.dir, "../src/sandbox/bwrap")}");
+const run = Bun.spawnSync(["bwrap", ...sandboxArgs("echo ran", ${JSON.stringify(root)})]);
+console.log(run.stdout.toString() + run.stderr.toString(), await sandboxProblem(${JSON.stringify(root)}));`;
+      const { stdout } = await execFileAsync("bun", ["-e", code], {
+        env: { ...process.env, HOME: home },
+      });
+      expect(stdout.replace(/\s+/g, " ").trim()).toBe("ran undefined");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("a sandbox this project's files would break is reported", async () => {
+    const broken = mkdtempSync(join(tmpdir(), "jig-broken-"));
+    symlinkSync("/nowhere", join(broken, ".env"));
+    expect(await sandboxProblem()).toBeUndefined();
+    expect((await sandboxProblem(broken))?.missing).toBe(false);
   });
 
   describe("home folder", () => {

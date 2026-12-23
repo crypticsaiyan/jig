@@ -66,9 +66,9 @@ export async function checkApiKey(
   }
 }
 
-async function checkSandbox(): Promise<Check> {
+async function checkSandbox(root: string): Promise<Check> {
   const name = "bubblewrap";
-  const problem = await sandboxProblem();
+  const problem = await sandboxProblem(root);
   if (!problem) return { name, status: "ok", detail: "sandbox works" };
   const effect = "sandbox off, so every command asks first";
   if (problem.missing)
@@ -158,7 +158,7 @@ export async function doctorReport(
 ): Promise<{ text: string; failed: boolean; warned: boolean }> {
   const checks = await Promise.all([
     checkApiKey(process.env.OPENROUTER_API_KEY),
-    checkSandbox(),
+    checkSandbox(root),
     checkSocat(),
     checkGit(root),
     checkSearch(process.env.TAVILY_API_KEY),

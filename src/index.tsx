@@ -90,7 +90,7 @@ const notice = (text: string) => {
 };
 const doctorHint = pIndex === -1 ? "/doctor" : "jig doctor";
 
-const problem = await sandboxProblem();
+const problem = await sandboxProblem(process.cwd());
 const sandbox = !problem;
 if (problem) {
   const cause = problem.missing ? "isn't installed" : "is blocked";

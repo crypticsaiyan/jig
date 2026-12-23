@@ -141,7 +141,10 @@ export function sandboxArgs(
     options.mappedFrom,
   ].filter((p) => p !== undefined);
   // a home inside the project (jig started in ~ or above) can't be hidden
-  const hiddenHomes = homes.filter((home) => !isWithin(projectRoot, home));
+  // outer first: mounting over a home hidden earlier would break its remount below
+  const hiddenHomes = homes
+    .filter((home) => !isWithin(projectRoot, home))
+    .sort((a, b) => a.length - b.length);
 
   const searched = [...folders.map((dir, i) => repos[i]?.top ?? dir), ...named];
   const secretsInProject = [
@@ -199,24 +202,41 @@ export function sandboxArgs(
 
 export type SandboxProblem = { missing: boolean; message: string };
 
-// runs a tiny real sandbox, since bwrap can be installed but blocked (e.g. AppArmor userns rules)
-// undefined: the sandbox works
-export function sandboxProblem(): Promise<SandboxProblem | undefined> {
+function tryBwrap(args: string[]): Promise<SandboxProblem | undefined> {
   return new Promise((resolve) => {
-    execFile(
-      "bwrap",
-      ["--ro-bind", "/", "/", "--unshare-net", "true"],
-      (error, _stdout, stderr) =>
-        resolve(
-          error
-            ? {
-                missing: error.code === "ENOENT",
-                message: stderr.trim() || error.message,
-              }
-            : undefined,
-        ),
+    execFile("bwrap", args, (error, _stdout, stderr) =>
+      resolve(
+        error
+          ? {
+              missing: error.code === "ENOENT",
+              message: stderr.trim() || error.message,
+            }
+          : undefined,
+      ),
     );
   });
+}
+
+// bwrap can be installed but blocked (e.g. AppArmor userns rules), or fail only on
+// this project's mounts, so try both. undefined: the sandbox works
+export async function sandboxProblem(
+  projectRoot?: string,
+): Promise<SandboxProblem | undefined> {
+  const problem = await tryBwrap([
+    "--ro-bind",
+    "/",
+    "/",
+    "--unshare-net",
+    "true",
+  ]);
+  // listing a whole home folder's secrets takes too long at startup
+  if (problem || !projectRoot || isWithin(projectRoot, homedir()))
+    return problem;
+  try {
+    return await tryBwrap(sandboxArgs("true", projectRoot));
+  } catch (error) {
+    return { missing: false, message: String(error) };
+  }
 }
 
 export async function sandboxAvailable(): Promise<boolean> {
