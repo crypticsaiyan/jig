@@ -65,6 +65,35 @@ describe("worktree", () => {
     expect(sh(["git", "status", "--short"], root)).toBe(" M f.txt\n"); // user's folder untouched
   });
 
+  test("new files the user hasn't added are in the copy, and edits to them come back", async () => {
+    const root = repo();
+    writeFileSync(join(root, ".gitignore"), "ignored.txt\n");
+    writeFileSync(join(root, "ignored.txt"), "x");
+    writeFileSync(join(root, ".env"), "KEY=canary");
+    writeFileSync(join(root, "big.bin"), Buffer.alloc(1024 * 1024 + 1));
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/new file é.ts"), "one\ntwo\n");
+    writeFileSync(join(root, "same.txt"), "same\n");
+    writeFileSync(join(root, "staged.txt"), "staged\n");
+    sh(["git", "add", "staged.txt"], root);
+    const status = () => sh(["git", "status", "--short", "-uall"], root);
+    const before = status();
+
+    const wt = await createWorktree(root, "t");
+    expect(status()).toBe(before);
+    expect(read(wt.path, "same.txt")).toBe("same\n");
+    expect(read(wt.path, "staged.txt")).toBe("staged\n");
+    for (const file of ["ignored.txt", ".env", "big.bin"])
+      expect([file, existsSync(join(wt.path, file))]).toEqual([file, false]);
+
+    edit(wt.path, "src/new file é.ts", "two", "agent");
+    const result = await applyChanges(root, wt);
+    expect(result.conflicts).toEqual([]);
+    expect(result.applied).toEqual(["src/new file é.ts"]);
+    expect(read(root, "src/new file é.ts")).toBe("one\nagent\n");
+    expect(status()).toBe(before); // still untracked, nothing staged
+  });
+
   test("agent changes land in the user's folder, nothing staged", async () => {
     const root = repo();
     mkdirSync(join(root, "node_modules"));

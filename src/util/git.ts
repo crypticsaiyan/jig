@@ -16,12 +16,17 @@ type ExecFailure = Error & {
 export async function git(
   args: string[],
   cwd: string,
-  { input, check = true }: { input?: string; check?: boolean } = {},
+  {
+    input,
+    check = true,
+    env,
+  }: { input?: string; check?: boolean; env?: Record<string, string> } = {},
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   let result: { stdout: string; stderr: string; code: number };
   try {
     const running = execFileAsync("git", args, {
       cwd,
+      ...(env && { env: { ...process.env, ...env } }),
       maxBuffer: TOOLS.bashMaxBufferBytes,
     });
     running.child.stdin?.end(input); // patch for git apply, else just closed
