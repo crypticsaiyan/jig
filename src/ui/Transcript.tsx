@@ -1,8 +1,10 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { stripVTControlCharacters } from "node:util";
 import {
   Box,
   Text,
   measureElement,
+  renderToString,
   useBoxMetrics,
   useInput,
   type DOMElement,
@@ -12,6 +14,14 @@ import { mouseTarget, parseMouse } from "./mouse";
 import { accent } from "./theme";
 import type { Item } from "./types";
 import { Dimmed } from "./TranscriptText";
+import { selectedRows, type Cell } from "./selection";
+
+type Selection = {
+  lines: string[];
+  anchor: Cell;
+  end: Cell;
+  offset: number;
+};
 
 export const TranscriptItems = memo(function TranscriptItems({
   items,
@@ -56,6 +66,8 @@ export function Transcript({
   running,
   streaming,
   pickerOpen,
+  mouseEnabled,
+  onCopy,
   children,
 }: {
   items: readonly Item[];
@@ -65,17 +77,22 @@ export function Transcript({
   running: boolean;
   streaming: boolean;
   pickerOpen: boolean;
+  mouseEnabled: boolean;
+  onCopy: (text: string) => void;
   children: ReactNode;
 }) {
   const viewport = useRef<DOMElement>(null);
   const content = useRef<DOMElement>(null);
   const scrollbar = useRef<DOMElement>(null);
   const dragOffset = useRef<number | undefined>(undefined);
+  const selectionAnchor = useRef<Cell | undefined>(undefined);
+  const selectionRef = useRef<Selection | undefined>(undefined);
+  const [selection, setSelection] = useState<Selection>();
   const { height } = useBoxMetrics(viewport);
   const { height: contentHeight } = useBoxMetrics(content);
   const [position, setPosition] = useState<number | undefined>();
   const bottom = Math.max(0, contentHeight - height);
-  const offset = Math.min(position ?? bottom, bottom);
+  const offset = Math.min(selection?.offset ?? position ?? bottom, bottom);
   const thumbHeight =
     bottom > 0
       ? Math.max(1, Math.floor((height * height) / contentHeight))
@@ -108,6 +125,74 @@ export function Transcript({
     setPosition(undefined);
   }, [lastPrompt, approval]);
 
+  useEffect(() => {
+    selectionAnchor.current = undefined;
+    selectionRef.current = undefined;
+    setSelection(undefined);
+  }, [width, height, mouseEnabled, pickerOpen, lastPrompt, approval]);
+
+  function selectTo(end: Cell) {
+    const anchor = selectionAnchor.current;
+    if (!anchor) return;
+    const previous = selectionRef.current;
+    if (!previous && anchor.x === end.x && anchor.y === end.y) return;
+    // Snapshot the visible rows and keep the scroll position fixed during the drag.
+    const lines =
+      previous?.lines ??
+      stripVTControlCharacters(
+        renderToString(
+          <Box
+            width={contentWidth}
+            height={height}
+            overflow="hidden"
+            flexDirection="column"
+          >
+            <Box
+              width={contentWidth}
+              top={-offset}
+              flexDirection="column"
+              flexShrink={0}
+            >
+              {transcript}
+            </Box>
+          </Box>,
+          { columns: contentWidth },
+        ),
+      ).split("\n");
+    const next = { lines, anchor, end, offset: previous?.offset ?? offset };
+    selectionRef.current = next;
+    setSelection(next);
+  }
+
+  function clearSelection() {
+    selectionAnchor.current = undefined;
+    selectionRef.current = undefined;
+    setSelection(undefined);
+  }
+
+  function viewportCell(point: Cell) {
+    if (!viewport.current) return undefined;
+    const bounds = measureElement(viewport.current);
+    return {
+      x: Math.max(0, Math.min(contentWidth - 1, point.x - bounds.x)),
+      y: Math.max(0, Math.min(height - 1, point.y - bounds.y)),
+    };
+  }
+
+  function finishSelection() {
+    const active = selectionRef.current;
+    clearSelection();
+    if (
+      !active ||
+      (active.anchor.x === active.end.x && active.anchor.y === active.end.y)
+    )
+      return;
+    const text = selectedRows(active.lines, active.anchor, active.end)
+      .map((row) => row.text)
+      .join("\n");
+    if (text.trim()) onCopy(text);
+  }
+
   function scrollBy(delta: number) {
     setPosition((previous) => {
       const current = Math.min(previous ?? bottom, bottom);
@@ -120,9 +205,34 @@ export function Transcript({
     (char, key) => {
       const mouse = parseMouse(char);
       if (mouse) {
-        if (mouse.action === "release") dragOffset.current = undefined;
-        if (mouse.action === "wheel" && mouse.button < 2)
+        if (!mouseEnabled) return;
+        if (mouse.action === "release") {
+          const end = viewportCell(mouse);
+          if (selectionRef.current && end) selectTo(end);
+          finishSelection();
+          dragOffset.current = undefined;
+          return;
+        }
+        if (
+          mouse.action === "wheel" &&
+          mouse.button < 2 &&
+          !selectionAnchor.current
+        )
           scrollBy(mouse.button === 0 ? -3 : 3);
+        if (mouse.action === "press" && mouse.button === 0) {
+          clearSelection();
+          const point = mouseTarget(viewport.current, mouse);
+          selectionAnchor.current =
+            point && point.x < contentWidth ? point : undefined;
+        } else if (
+          mouse.action === "drag" &&
+          mouse.button === 0 &&
+          selectionAnchor.current
+        ) {
+          const end = viewportCell(mouse);
+          if (end) selectTo(end);
+          return;
+        }
         if (!scrollbar.current || track <= 0 || mouse.button !== 0) return;
         if (mouse.action === "press") {
           dragOffset.current = undefined;
@@ -145,6 +255,7 @@ export function Transcript({
         return;
       }
       if (key.eventType === "release") return;
+      if (selectionAnchor.current) clearSelection();
       if (key.ctrl && (key.home || key.end)) {
         setPosition(key.home ? 0 : undefined);
         return;
@@ -190,6 +301,15 @@ export function Transcript({
         >
           {transcript}
         </Box>
+        {selection &&
+          selectedRows(selection.lines, selection.anchor, selection.end).map(
+            ({ x, y, text }) =>
+              text ? (
+                <Box key={y} position="absolute" top={y} left={x}>
+                  <Text inverse>{text}</Text>
+                </Box>
+              ) : null,
+          )}
         {track > 0 && (
           <Box
             ref={scrollbar}

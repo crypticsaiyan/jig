@@ -15,6 +15,7 @@ type Props = {
   running: boolean;
   awaitingApproval: boolean;
   selectionMode: boolean;
+  copyNotice: { text: string; failed?: boolean } | undefined;
   costUsd: number; // spent since jig started
   cacheRate: number; // share of prompt tokens served from the provider's cache
 };
@@ -45,6 +46,7 @@ export function StatusBar({
   running,
   awaitingApproval,
   selectionMode,
+  copyNotice,
   costUsd,
   cacheRate,
 }: Props) {
@@ -97,7 +99,14 @@ export function StatusBar({
               {formatCost(costUsd)} · cache {Math.round(cacheRate * 100)}%
             </Text>
           )}
-          {!running && width >= 55 && <Text dimColor> · / commands</Text>}
+          {copyNotice && width >= 32 ? (
+            <Text color={copyNotice.failed ? failure : accent}>
+              {" "}
+              · {copyNotice.text}
+            </Text>
+          ) : !running && width >= 55 ? (
+            <Text dimColor> · / commands</Text>
+          ) : null}
         </Box>
       </Box>
       {shortcuts && (

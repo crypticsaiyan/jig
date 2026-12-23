@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Box, useApp, useInput, useStdout, useWindowSize } from "ink";
 import type { Item } from "./types";
 import type { SystemMessage } from "../provider";
@@ -140,7 +140,17 @@ export function App({
   const { stdout } = useStdout();
   const { columns, rows } = useWindowSize();
   const [selectionMode, setSelectionMode] = useState(false);
+  const [copyNotice, setCopyNotice] = useState<{
+    text: string;
+    failed?: boolean;
+  }>();
+  const copyQueue = useRef(Promise.resolve());
   useTerminalMouse(fullscreen && !selectionMode);
+  useEffect(() => {
+    if (!copyNotice) return;
+    const timer = setTimeout(() => setCopyNotice(undefined), 2200);
+    return () => clearTimeout(timer);
+  }, [copyNotice]);
   const viewportHeight = Math.max(1, rows - 1); // Ink positions the cursor from the line after the frame.
   const resumed = useRef(Boolean(session.title || session.name));
   const [items, setItems] = useState(() =>
@@ -408,6 +418,30 @@ export function App({
     ? spent.cachedTokens / spent.promptTokens
     : 0;
 
+  function copy(text: string) {
+    const job = copyQueue.current.then(() => copyText(text, stdout));
+    copyQueue.current = job.then(
+      () => {},
+      () => {},
+    );
+    return job;
+  }
+
+  function copySelection(text: string) {
+    void copy(text).then(
+      (target) =>
+        setCopyNotice({
+          text:
+            target === "tmux"
+              ? "Copied to tmux"
+              : target === "terminal"
+                ? "Sent to clipboard"
+                : "Copied",
+        }),
+      () => setCopyNotice({ text: "Copy failed", failed: true }),
+    );
+  }
+
   async function submit(text: string) {
     const [command, ...args] = text.split(/\s+/);
     const argument = args.join(" ");
@@ -453,7 +487,7 @@ export function App({
         return;
       }
       return perform("Copying reply…", async () => {
-        const target = await copyText(reply.text, stdout);
+        const target = await copy(reply.text);
         push(
           "info",
           target === "tmux"
@@ -483,7 +517,8 @@ export function App({
           "Ctrl+U / Ctrl+K  Delete to the start or end of the line",
           "Tab  Complete a command",
           "Mouse wheel / PgUp / PgDn  Scroll the transcript",
-          "Ctrl+G  Toggle between mouse navigation and terminal text selection",
+          "Drag across transcript text and release to copy",
+          "Ctrl+G  Toggle terminal-native selection",
           "Drag the right scrollbar to jump through the transcript",
           "Click a prompt position to place the cursor or a menu item to select it",
           "Ctrl+Home / Ctrl+End  Jump to the start or latest messages",
@@ -630,6 +665,8 @@ export function App({
         running={running}
         streaming={Boolean(liveText.trim())}
         pickerOpen={Boolean(picker)}
+        mouseEnabled={!selectionMode}
+        onCopy={copySelection}
       >
         {running && abortRef.current && (
           <Activity
@@ -714,6 +751,7 @@ export function App({
         running={running}
         awaitingApproval={Boolean(ask)}
         selectionMode={selectionMode}
+        copyNotice={copyNotice}
         costUsd={spent.costUsd}
         cacheRate={cacheRate}
       />
