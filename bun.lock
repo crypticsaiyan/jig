@@ -4,19 +4,17 @@
   "workspaces": {
     "": {
       "name": "jig",
-      "dependencies": {
-        "@openrouter/sdk": "^1.2.66",
-        "ink": "^7.1.1",
-        "marked": "^18.1.0",
-        "react": "^19.3.0",
-        "zod": "^4.6.4",
-      },
       "devDependencies": {
+        "@openrouter/sdk": "^1.2.66",
         "@types/bun": "^1.4.3",
         "@types/node": "^26.2.0",
         "@types/react": "^19.3.0",
+        "ink": "^7.1.1",
+        "marked": "^18.1.0",
         "prettier": "3.9.6",
+        "react": "^19.3.0",
         "typescript": "^7.0.2",
+        "zod": "^4.6.4",
       },
     },
   },

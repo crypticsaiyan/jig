@@ -1,11 +1,32 @@
 {
-  "name": "jig",
+  "name": "@crypticsaiyan/jig",
   "version": "1.0.0",
-  "description": "AI harness from scratch",
+  "description": "Terminal coding harness from scratch",
   "license": "MIT",
   "author": "Rahul Joshi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crypticsaiyan/jig.git"
+  },
   "type": "module",
-  "main": "index.js",
+  "bin": {
+    "jig": "dist/jig"
+  },
+  "files": [
+    "dist/jig"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "bun test",
     "dev": "bun src/cli.ts",
@@ -14,16 +35,15 @@
     "eval": "bun evals/run.ts",
     "build": "bun scripts/build.ts",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "prepublishOnly": "bun test && bun run build"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",
     "@types/node": "^26.2.0",
     "@types/react": "^19.3.0",
     "prettier": "3.9.6",
-    "typescript": "^7.0.2"
-  },
-  "dependencies": {
+    "typescript": "^7.0.2",
     "@openrouter/sdk": "^1.2.66",
     "ink": "^7.1.1",
     "marked": "^18.1.0",
