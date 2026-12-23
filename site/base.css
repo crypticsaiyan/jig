@@ -1,0 +1,148 @@
+/* Ivory, the default theme in src/ui/theme.ts */
+:root {
+  color-scheme: dark;
+  --background: #171716;
+  --surface: #222220;
+  --selection: #33322f;
+  --text: #d0cdc6;
+  --muted: #96938b;
+  --border: #3b3a36;
+  --accent: #f7f3ea;
+  --code: #e0d0b0;
+  --success: #a9c4a4;
+  --warning: #dcc08e;
+  --failure: #dd9a92;
+  /* same mix as fade() in src/ui/theme.ts */
+  --shade: color-mix(in srgb, var(--accent) 72%, var(--background));
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --pixel: "Doto", var(--mono);
+}
+
+html {
+  scroll-padding-top: 32px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* links and copy buttons sit in brackets */
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a::before,
+.copy::before {
+  content: "[";
+}
+a::after,
+.copy::after {
+  content: "]";
+}
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--selection);
+  color: var(--text);
+  font: 500 14px/1.6 var(--mono);
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Jay, the mascot */
+.jay {
+  flex: none;
+  aspect-ratio: 14 / 10;
+}
+.jay svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.wink {
+  opacity: 0;
+  animation: wink 4s steps(1) infinite;
+}
+@keyframes wink {
+  95% {
+    opacity: 1;
+  }
+}
+
+/* Jay flies along the bottom while the page scrolls */
+body {
+  padding-bottom: 52px !important;
+}
+.walk {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 2;
+  padding: 0 20px;
+  background: var(--background);
+  pointer-events: none;
+  transform: translateY(100%);
+  transition: transform 0.3s steps(6);
+}
+.walk.shown {
+  transform: none;
+}
+.track {
+  position: relative;
+  height: 45px;
+  border-bottom: 3px solid var(--border);
+}
+.track svg {
+  display: block;
+  width: 100%;
+}
+.flyer,
+.computer {
+  position: absolute;
+  bottom: 0;
+}
+.flyer {
+  width: 42px;
+}
+.computer {
+  right: 0;
+  width: 48px;
+}
+.computer span + span,
+.home .computer span:first-child {
+  display: none;
+}
+.home .computer span + span {
+  display: block;
+}
+.trail {
+  position: absolute;
+  bottom: -3px;
+  left: 0;
+  height: 3px;
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wink {
+    animation: none;
+  }
+  .walk {
+    transition: none;
+  }
+}
+@media print {
+  .walk {
+    display: none;
+  }
+}

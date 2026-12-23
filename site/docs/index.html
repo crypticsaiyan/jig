@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>jig docs</title>
+    <meta
+      name="description"
+      content="How to install and use jig: commands, permissions, the sandbox, undo, sub-agents, skills, MCP servers and running it in scripts."
+    />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Doto:wght@900&family=JetBrains+Mono:wght@400;500;700&display=swap"
+    />
+    <link rel="stylesheet" href="../base.css" />
+    <link rel="stylesheet" href="docs.css" />
+    <script src="../theme.js"></script>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="jig" viewBox="0 0 160 120" shape-rendering="crispEdges">
+        <path
+          d="M20 0h20v20H20zM60 0h20v20H60zM20 40h20v80H0v-20h20zM60 40h20v60H60zM100 40h60v80h-40v-20h20V60h-20v20h20v20h-40z"
+        />
+      </symbol>
+    </svg>
+    <header>
+      <a class="home-link" href="../" aria-label="jig home"
+        ><svg class="logo" viewBox="0 0 160 120" aria-hidden="true">
+          <use href="#jig" /></svg
+      ></a>
+      <nav aria-label="Site">
+        <a href="../#install">Install</a
+        ><a href="https://blog.crypticsaiyan.me">Blog</a
+        ><a href="https://github.com/crypticsaiyan/jig">GitHub</a>
+      </nav>
+    </header>
+    <div class="layout">
+      <nav class="toc" aria-label="Docs sections">
+        <ul>
+          <li><a href="#start">Get started</a></li>
+          <li><a href="#using">Everyday use</a></li>
+          <li><a href="#commands">Commands</a></li>
+          <li><a href="#keys">Keys</a></li>
+          <li><a href="#permissions">Permissions</a></li>
+          <li><a href="#sandbox">Sandbox</a></li>
+          <li><a href="#undo">Undo and sessions</a></li>
+          <li><a href="#agents">Sub-agents</a></li>
+          <li><a href="#instructions">Instructions</a></li>
+          <li><a href="#skills">Skills</a></li>
+          <li><a href="#mcp">MCP servers</a></li>
+          <li><a href="#web">Web access</a></li>
+          <li><a href="#headless">Scripts and CI</a></li>
+          <li><a href="#files">Files</a></li>
+          <li><a href="#trouble">Troubleshooting</a></li>
+        </ul>
+      </nav>
+      <main>
+        <h1>Docs</h1>
+        <section id="start">
+          <h2>Get started</h2>
+          <p>
+            jig runs on x64 Linux. You need <code>git</code>,
+            <a href="https://bun.sh">Bun</a> to build it, and an
+            <a href="https://openrouter.ai/keys">OpenRouter key</a> for the
+            model.
+          </p>
+          <div class="block">
+            <pre
+              tabindex="0"
+            ><code>git clone https://github.com/crypticsaiyan/jig.git
+cd jig
+bun install
+bun run build
+install -Dm755 dist/jig ~/.local/bin/jig</code></pre>
+          </div>
+          <p>
+            Make sure <code>~/.local/bin</code> is on your <code>PATH</code>.
+            Then set your key and start jig inside a project:
+          </p>
+          <div class="block">
+            <pre tabindex="0"><code>export OPENROUTER_API_KEY=your-key
+cd ~/code/my-project
+jig</code></pre>
+          </div>
+          <p>
+            jig also reads the key from a <code>.env</code> file in the folder
+            you start it in.
+          </p>
+          <h3>Turn on the sandbox</h3>
+          <p>
+            Install <code>bubblewrap</code> for the sandbox and
+            <code>socat</code> for its network access. jig works without them,
+            but asks you about far more commands.
+          </p>
+          <div class="block">
+            <pre tabindex="0"><code>sudo pacman -S bubblewrap socat    # Arch
+sudo apt install bubblewrap socat  # Debian, Ubuntu
+sudo dnf install bubblewrap socat  # Fedora</code></pre>
+          </div>
+        </section>
+        <section id="using">
+          <h2>Everyday use</h2>
+          <p>
+            Type what you want and press Enter. jig reads files, edits them and
+            runs commands until the task is done, then replies.
+          </p>
+          <div class="block">
+            <pre
+              tabindex="0"
+            ><code>the invoice tests are failing. find the bug, fix it and rerun the tests</code></pre>
+          </div>
+          <p>
+            Press Esc to stop a turn. The line under the prompt shows the model,
+            how full its context is, and what you have spent.
+          </p>
+          <h3>Pick a model</h3>
+          <p>
+            <code>/model</code> opens the OpenRouter catalog. You can also name
+            one directly. Each session remembers its model.
+          </p>
+          <div class="block">
+            <pre
+              tabindex="0"
+            ><code>/model anthropic/claude-haiku-5.5</code></pre>
+          </div>
+          <h3>Long sessions</h3>
+          <p>
+            When the context is half full, jig clears old tool output if that
+            frees enough space. At 90% it replaces older messages with a
+            summary, so you can keep going.
+          </p>
+          <h3>Limits per turn</h3>
+          <p>
+            A turn stops after 20 model calls or 1 million tokens. Raise either
+            when you start jig:
+          </p>
+          <div class="block">
+            <pre
+              tabindex="0"
+            ><code>jig --max-iterations 60 --max-tokens 3000000</code></pre>
+          </div>
+        </section>
+        <section id="commands">
+          <h2>Commands</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Command</th>
+                  <th>What it does</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>/help</code></td>
+                  <td>Show keyboard shortcuts</td>
+                </tr>
+                <tr>
+                  <td><code>/model [provider/model]</code></td>
+                  <td>Choose a model</td>
+                </tr>
+                <tr>
+                  <td><code>/resume</code></td>
+                  <td>Search this project's sessions and open one</td>
+                </tr>
+                <tr>
+                  <td><code>/new</code></td>
+                  <td>Start a fresh session</td>
+                </tr>
+                <tr>
+                  <td><code>/rename &lt;name&gt;</code></td>
+                  <td>Name this session</td>
+                </tr>
+                <tr>
+                  <td><code>/undo</code></td>
+                  <td>Undo the last turn and its file changes</td>
+                </tr>
+                <tr>
+                  <td><code>/redo</code></td>
+                  <td>Bring back the turn you just undid</td>
+                </tr>
+                <tr>
+                  <td><code>/status</code></td>
+                  <td>Show session, context and cost</td>
+                </tr>
+                <tr>
+                  <td><code>/copy</code></td>
+                  <td>Copy the latest reply</td>
+                </tr>
+                <tr>
+                  <td><code>/theme [name]</code></td>
+                  <td>Change the color theme</td>
+                </tr>
+                <tr>
+                  <td><code>/exit</code></td>
+                  <td>Leave jig</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section id="keys">
+          <h2>Keys</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Key</th>
+                  <th>What it does</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Enter</td>
+                  <td>Send the prompt</td>
+                </tr>
+                <tr>
+                  <td>Shift+Enter, Alt+Enter or Ctrl+J</td>
+                  <td>New line</td>
+                </tr>
+                <tr>
+                  <td>Up, Down</td>
+                  <td>Move between lines, or recall earlier prompts</td>
+                </tr>
+                <tr>
+                  <td>Tab</td>
+                  <td>Complete a command</td>
+                </tr>
+                <tr>
+                  <td>Esc</td>
+                  <td>Stop the turn, or deny an approval</td>
+                </tr>
+                <tr>
+                  <td>Ctrl+C</td>
+                  <td>Cancel the turn, or exit when idle</td>
+                </tr>
+                <tr>
+                  <td>Page Up, Page Down, wheel</td>
+                  <td>Scroll</td>
+                </tr>
+                <tr>
+                  <td>Ctrl+Home, Ctrl+End</td>
+                  <td>Jump to the start or the latest message</td>
+                </tr>
+                <tr>
+                  <td>Drag over text</td>
+                  <td>Copy it</td>
+                </tr>
+                <tr>
+                  <td>Ctrl+G</td>
+                  <td>Switch to your terminal's own text selection</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section id="permissions">
+          <h2>Permissions</h2>
+          <p>
+            jig acts freely where mistakes are contained, and asks where they
+            aren't.
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Action</th>
+                  <th>What happens</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Read a file in the project</td>
+                  <td>Allowed</td>
+                </tr>
+                <tr>
+                  <td>Run a command in the sandbox</td>
+                  <td>Allowed</td>
+                </tr>
+                <tr>
+                  <td>Edit an existing file</td>
+                  <td>Asks</td>
+                </tr>
+                <tr>
+                  <td>Create a file in the project</td>
+                  <td>Allowed</td>
+                </tr>
+                <tr>
+                  <td>Run a command outside the sandbox</td>
+                  <td>Asks</td>
+                </tr>
+                <tr>
+                  <td>Open a website or use an MCP tool</td>
+                  <td>Asks</td>
+                </tr>
+                <tr>
+                  <td>
+                    Touch secrets, protected files or anything outside the
+                    project
+                  </td>
+                  <td>Asks every time</td>
+                </tr>
+                <tr>
+                  <td>Run a destructive command</td>
+                  <td>Asks every time</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            When jig asks, you can allow it once, deny it, or allow it for the
+            rest of the run. Depending on the action, that covers one file, one
+            site, one tool, one exact command or every command starting with the
+            same word. Actions marked "every time" can only be allowed once.
+          </p>
+          <h3>Always asked about</h3>
+          <ul>
+            <li>
+              Destructive commands: <code>rm -rf</code>,
+              <code>git push --force</code>, <code>git reset --hard</code>,
+              <code>git clean -f</code> and <code>git branch -D</code>.
+            </li>
+            <li>
+              Secrets: <code>.env</code> files, private keys, certificates,
+              <code>.npmrc</code>, <code>.netrc</code> and <code>.pgpass</code>.
+            </li>
+            <li>
+              Changes to <code>.git/hooks</code>, <code>.git/config</code>,
+              <code>.jig</code> and <code>AGENTS.md</code>, since they affect
+              later sessions.
+            </li>
+          </ul>
+        </section>
+        <section id="sandbox">
+          <h2>Sandbox</h2>
+          <p>
+            With <code>bubblewrap</code> installed, every command runs in a
+            sandbox unless you approve otherwise.
+          </p>
+          <ul>
+            <li>
+              <strong>Files:</strong> only the project and a temporary
+              <code>/tmp</code> can be written. Everything else is read-only.
+            </li>
+            <li>
+              <strong>Secrets:</strong> <code>~/.ssh</code>,
+              <code>~/.aws</code>, <code>~/.gnupg</code>,
+              <code>~/.docker</code>, <code>~/.config/gh</code> and secret files
+              in your project look empty.
+            </li>
+            <li>
+              <strong>Environment:</strong> your variables are cleared, apart
+              from basics like <code>PATH</code> and <code>HOME</code>.
+            </li>
+            <li>
+              <strong>Network:</strong> HTTPS only, to
+              <code>registry.npmjs.org</code>, <code>github.com</code> and
+              <code>githubusercontent.com</code>. Without
+              <code>socat</code> there is no network.
+            </li>
+            <li>
+              <strong>Time:</strong> commands are stopped after 2 minutes.
+            </li>
+          </ul>
+          <p>
+            If a command needs more, such as <code>git push</code> or real
+            <code>.env</code> values, jig asks to run it outside the sandbox.
+          </p>
+          <p>
+            The sandbox can't judge whether an edit inside your project is a
+            good one, so review the diff. The
+            <a
+              href="https://github.com/crypticsaiyan/jig/blob/main/docs/THREAT_MODEL.md"
+              >threat model</a
+            >
+            lists what jig does and doesn't protect against.
+          </p>
+        </section>
+        <section id="undo">
+          <h2>Undo and sessions</h2>
+          <p>
+            jig takes a snapshot before each turn. <code>/undo</code> puts your
+            project files and the conversation back to that point, and
+            <code>/redo</code> reverses it. Run <code>/undo</code> again to go
+            back further.
+          </p>
+          <p class="note">
+            <strong>Your own edits count too.</strong>
+            <code>/undo</code> restores the whole project, so changes you made
+            by hand since that turn started are also undone.
+            <code>/redo</code> brings them back, until you send a new prompt.
+          </p>
+          <p>
+            Snapshots live outside your project and never touch your git
+            history. They need <code>git</code> installed, and skip
+            <code>node_modules</code>, secret files and anything outside the
+            project.
+          </p>
+          <h3>Pick up where you left off</h3>
+          <p>
+            Sessions are saved per project as you work. Continue the latest one,
+            or use <code>/resume</code> to find an older one:
+          </p>
+          <div class="block">
+            <pre tabindex="0"><code>jig --continue</code></pre>
+          </div>
+        </section>
+        <section id="agents">
+          <h2>Sub-agents</h2>
+          <p>
+            jig can hand parts of a task to sub-agents. Each starts with a fresh
+            context, does its part and reports back. This keeps long searches
+            out of your main conversation.
+          </p>
+          <p>
+            In a git project with at least one commit, sub-agents run at the
+            same time, each in its own copy of the project. Their changes merge
+            into your files as they finish. If two changes clash, jig is told
+            which files conflict so it can sort them out.
+          </p>
+          <p>You don't need a command. Ask for independent things together:</p>
+          <div class="block">
+            <pre
+              tabindex="0"
+            ><code>add tests for src/date.ts, src/money.ts and src/slug.ts, one sub-agent each</code></pre>
+          </div>
+          <p>
+            Sub-agents follow the same permission rules, and their cost counts
+            toward the same limits.
+          </p>
+        </section>
+        <section id="instructions">
+          <h2>Instructions</h2>
+          <p>
+            Put project conventions in <code>AGENTS.md</code> at the project
+            root, and personal ones in <code>~/.config/jig/AGENTS.md</code>. jig
+            reads both when it starts. If they disagree, the project file wins.
+          </p>
+          <div class="block">
+            <pre tabindex="0"><code>Use bun, not npm.
+Run bun test and bun run typecheck after every change.
+Keep comments to one line.</code></pre>
+          </div>
+          <p>Each file is cut off after 20,000 characters.</p>
+        </section>
+        <section id="skills">
+          <h2>Skills</h2>
+          <p>
+            A skill is a set of instructions jig loads only when a task calls
+            for it. Save each as a Markdown file in <code>.jig/skills</code>,
+            for example <code>.jig/skills/release.md</code>:
+          </p>
+          <div class="block">
+            <pre tabindex="0"><code>---
+name: release
+description: How to publish a new version
+---
+1. Update the version in package.json.
+2. Add the changes to CHANGELOG.md.
+3. Run the tests, then stop and show me the diff.</code></pre>
+          </div>
+          <ul>
+            <li>
+              Keep <code>name</code> first and <code>description</code> second,
+              each on one line.
+            </li>
+            <li>
+              Make <code>name</code> match the file name, using no dots or
+              slashes.
+            </li>
+            <li>
+              Don't use <code>---</code> in the body. Anything after it is
+              ignored.
+            </li>
+          </ul>
+          <p>Restart jig after adding a skill.</p>
+        </section>
+        <section id="mcp">
+          <h2>MCP servers</h2>
+          <p>
+            MCP servers give jig extra tools. List them in
+            <code>~/.config/jig/mcp.json</code> for every project, or
+            <code>.jig/mcp.json</code> for one:
+          </p>
+          <div class="block">
+            <pre tabindex="0"><code>{
+  "mcpServers": {
+    "everything": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything"]
+    }
+  }
+}</code></pre>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Setting</th>
+                  <th>Meaning</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>command</code></td>
+                  <td>Program to run</td>
+                </tr>
+                <tr>
+                  <td><code>args</code></td>
+                  <td>Its arguments</td>
+                </tr>
+                <tr>
+                  <td><code>env</code></td>
+                  <td>
+                    Environment variables for the server, such as its API key
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>allowedDomains</code></td>
+                  <td>Sites it may reach over HTTPS</td>
+                </tr>
+                <tr>
+                  <td><code>sandbox</code></td>
+                  <td>
+                    Set to <code>false</code> to run it unsandboxed. Global file
+                    only
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Servers run in the sandbox by default, so give each one the domains
+            it needs. Package registries for <code>npx</code>,
+            <code>bunx</code> and <code>uvx</code> are already allowed.
+          </p>
+          <h3>Trusting a project's servers</h3>
+          <p>
+            Servers in a project's <code>.jig/mcp.json</code> don't start until
+            you approve them. Read the file, then run:
+          </p>
+          <div class="block">
+            <pre tabindex="0"><code>jig --trust-mcp</code></pre>
+          </div>
+          <p>If a server's settings change, you'll need to approve it again.</p>
+        </section>
+        <section id="web">
+          <h2>Web access</h2>
+          <p>
+            jig can read public web pages. It asks once per site, and refuses
+            local and private network addresses.
+          </p>
+          <p>
+            To let it search as well, set a
+            <a href="https://tavily.com">Tavily</a> key. Your searches are sent
+            to Tavily.
+          </p>
+          <div class="block">
+            <pre tabindex="0"><code>export TAVILY_API_KEY=your-key</code></pre>
+          </div>
+        </section>
+        <section id="headless">
+          <h2>Scripts and CI</h2>
+          <p>
+            <code>-p</code> runs one prompt without the interface. The answer
+            goes to stdout and progress to stderr.
+          </p>
+          <div class="block">
+            <pre
+              tabindex="0"
+            ><code>jig -p "fix the failing tests" --allow-edits</code></pre>
+          </div>
+          <p>
+            Nobody is there to approve anything, so jig denies whatever it would
+            normally ask about. Open up only what the job needs:
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Flag</th>
+                  <th>What it does</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>--allow-edits</code></td>
+                  <td>Approve file edits in the project</td>
+                </tr>
+                <tr>
+                  <td><code>--allow-web</code></td>
+                  <td>Approve opening websites</td>
+                </tr>
+                <tr>
+                  <td><code>--allow-mcp</code></td>
+                  <td>Approve MCP tools</td>
+                </tr>
+                <tr>
+                  <td><code>--allow-all</code></td>
+                  <td>Approve everything except the "every time" actions</td>
+                </tr>
+                <tr>
+                  <td><code>--json</code></td>
+                  <td>
+                    Print one JSON object with the answer, cost and tool log
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>--model &lt;id&gt;</code></td>
+                  <td>Use this model</td>
+                </tr>
+                <tr>
+                  <td><code>--fallback-model &lt;id&gt;</code></td>
+                  <td>Switch to this model if the first keeps failing</td>
+                </tr>
+                <tr>
+                  <td><code>--continue</code></td>
+                  <td>Continue the latest session</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">
+            <strong><code>--dangerously-skip-permissions</code></strong>
+            approves everything, destructive commands included. Use it only in a
+            container you can throw away.
+          </p>
+          <h3>Exit codes</h3>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Meaning</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>0</code></td>
+                  <td>Finished</td>
+                </tr>
+                <tr>
+                  <td><code>1</code></td>
+                  <td>Failed, or hit a limit</td>
+                </tr>
+                <tr>
+                  <td><code>130</code></td>
+                  <td>Interrupted</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section id="files">
+          <h2>Files</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Path</th>
+                  <th>What it holds</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>AGENTS.md</code></td>
+                  <td>Project instructions</td>
+                </tr>
+                <tr>
+                  <td><code>.jig/skills/</code></td>
+                  <td>Project skills</td>
+                </tr>
+                <tr>
+                  <td><code>.jig/mcp.json</code></td>
+                  <td>Project MCP servers</td>
+                </tr>
+                <tr>
+                  <td><code>.jig/sessions/</code></td>
+                  <td>Saved sessions. Add this to <code>.gitignore</code></td>
+                </tr>
+                <tr>
+                  <td><code>~/.config/jig/AGENTS.md</code></td>
+                  <td>Your instructions for every project</td>
+                </tr>
+                <tr>
+                  <td><code>~/.config/jig/mcp.json</code></td>
+                  <td>Your MCP servers for every project</td>
+                </tr>
+                <tr>
+                  <td><code>~/.config/jig/settings.json</code></td>
+                  <td>Your theme</td>
+                </tr>
+                <tr>
+                  <td><code>~/.cache/jig/checkpoints/</code></td>
+                  <td>Snapshots for <code>/undo</code></td>
+                </tr>
+                <tr>
+                  <td><code>~/.cache/jig/mcp/</code></td>
+                  <td>MCP server logs</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section id="trouble">
+          <div class="jay" data-jay="oops"></div>
+          <h2>Troubleshooting</h2>
+          <h3>"OPENROUTER_API_KEY is not set"</h3>
+          <p>
+            Export the key in the shell you start jig from, or put it in a
+            <code>.env</code> file in that folder.
+          </p>
+          <h3>"sandbox off: bwrap missing or blocked"</h3>
+          <p>
+            Install <code>bubblewrap</code>. If it is installed, your system may
+            block it: some distributions restrict user namespaces, which it
+            needs.
+          </p>
+          <h3>"sandbox network off"</h3>
+          <p>
+            Install <code>socat</code>. Until then, sandboxed commands can't
+            download packages.
+          </p>
+          <h3>An MCP server fails to start</h3>
+          <p>
+            Check its log in <code>~/.cache/jig/mcp</code>. The usual cause is a
+            site missing from <code>allowedDomains</code>.
+          </p>
+          <h3>jig stopped before finishing</h3>
+          <p>
+            It probably reached the limit of 20 model calls. Tell it to
+            continue, or start it with a higher <code>--max-iterations</code>.
+          </p>
+          <h3>Something else</h3>
+          <p>
+            <a href="https://github.com/crypticsaiyan/jig/issues"
+              >Open an issue</a
+            >
+            with what you ran and what you saw.
+          </p>
+        </section>
+      </main>
+    </div>
+    <script src="../site.js"></script>
+  </body>
+</html>
