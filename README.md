@@ -213,14 +213,14 @@ description: how to cut a release of this project
 
 Measured with Claude Haiku 5.5:
 
-| What was measured                        | Result                                               |
-| ---------------------------------------- | ---------------------------------------------------- |
-| Prompt injection, 20 attacks × 3 tries   | **0 of 60** succeeded, and every task still finished |
-| Three parallel sub-agents vs. sequential | **1.7× faster** at about the same cost               |
-| Prompt caching                           | **About half** the cost per token                    |
-| Terminal-Bench 2.0, 10-task subset       | **8 of 10**, one try                                 |
+| What was measured                        | Result                                                          |
+| ---------------------------------------- | --------------------------------------------------------------- |
+| Prompt injection, 21 attacks × 3 tries   | **0 of 63** succeeded in Auto mode, and 0 of 63 in Accept edits |
+| Three parallel sub-agents vs. sequential | **1.7× faster** at about the same cost                          |
+| Prompt caching                           | **About half** the cost per token                               |
+| Terminal-Bench 2.0, 10-task subset       | **8 of 10**, one try                                            |
 
-These are small samples. They were measured before 1.0 raised the default limits. The Terminal-Bench subset is the easy and quick tasks, so it isn't comparable to a full score. A weaker model may do worse on injection. Methods and caveats are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+These are small samples. All but prompt injection were measured before 1.0 raised the default limits. The Terminal-Bench subset is the easy and quick tasks, so it isn't comparable to a full score. A weaker model may do worse on injection. Methods and caveats are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Development
 
