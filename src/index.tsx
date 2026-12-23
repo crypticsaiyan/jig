@@ -18,7 +18,7 @@ import { canSnapshot } from "./checkpoint/shadow";
 import { completeStream, withRetry } from "./provider";
 import { runHeadless } from "./headless";
 import type { PermSession } from "./permission/types";
-import { sandboxAvailable, socatAvailable } from "./sandbox/bwrap";
+import { sandboxProblem, socatAvailable } from "./sandbox/bwrap";
 import { startProxy } from "./sandbox/proxy";
 import { isTrusted, loadServers, trust, trustedFile } from "./mcp/config";
 import { killAll, startServer, type Started } from "./mcp/start";
@@ -66,11 +66,24 @@ if (resume && !loaded) {
 
 const session = loaded ?? createSession("");
 
-const sandbox = await sandboxAvailable();
-if (!sandbox) {
-  console.error(
-    "sandbox off: bwrap missing or blocked, so commands with pipes or redirects will ask.\n" +
-      "  install: sudo pacman -S bubblewrap | sudo apt install bubblewrap | sudo dnf install bubblewrap",
+// startup problems: the UI would cover stderr, so it shows them itself
+const notices: string[] = [];
+const notice = (text: string) => {
+  if (pIndex === -1) notices.push(text);
+  else console.error(text);
+};
+const doctorHint = pIndex === -1 ? "/doctor" : "jig doctor";
+
+const problem = await sandboxProblem();
+const sandbox = !problem;
+if (problem) {
+  const cause = problem.missing ? "isn't installed" : "is blocked";
+  const effect =
+    pIndex === -1
+      ? "every command asks first and runs without protection"
+      : "commands are denied unless a flag approves them, and run without protection";
+  notice(
+    `Sandbox off: bubblewrap ${cause}, so ${effect}. ${doctorHint} shows the fix.`,
   );
 }
 
@@ -80,9 +93,8 @@ const blockedHosts: string[] = []; // refused by the proxy, reported by headless
 async function startNetwork(): Promise<boolean> {
   if (!sandbox) return false;
   if (!(await socatAvailable())) {
-    console.error(
-      "sandbox network off: socat not found, so sandboxed commands have no internet.\n" +
-        "  install: sudo pacman -S socat | sudo apt install socat | sudo dnf install socat",
+    notice(
+      `Sandbox network off: socat isn't installed, so commands have no internet. ${doctorHint} shows the fix.`,
     );
     return false;
   }
@@ -95,7 +107,7 @@ async function startNetwork(): Promise<boolean> {
     process.on("exit", stopProxy);
     return true;
   } catch (error) {
-    console.error(`sandbox network off: proxy failed to start: ${error}`);
+    notice(`Sandbox network off: proxy failed to start: ${error}`);
     return false;
   }
 }
@@ -131,7 +143,7 @@ async function startMcp(): Promise<Started[]> {
       }
     }),
   );
-  for (const note of notes) console.error(note);
+  notes.forEach(notice);
   return started.filter((s) => s !== undefined);
 }
 const mcp = await startMcp();
@@ -237,6 +249,7 @@ const ui = render(
     checkpoints={checkpoints}
     fullscreen={fullscreen}
     initialTheme={initialTheme}
+    notices={notices}
   />,
   renderOptions,
 );

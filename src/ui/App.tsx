@@ -83,6 +83,7 @@ type Props = {
   checkpoints: boolean; // git available: snapshot each turn for /undo
   fullscreen?: boolean;
   initialTheme?: Theme | undefined; // undefined: terminal can't show themes
+  notices?: string[]; // startup problems, shown under the banner
 };
 
 const pickerTitles: Record<PickerKind, string> = {
@@ -179,9 +180,11 @@ function buildItems(
   session: Session,
   directory: string,
   title: string,
+  notices: string[],
 ): Item[] {
   return [
     { id: 0, kind: "banner", directory, title },
+    ...notices.map((text): Item => ({ id: nextId++, kind: "info", text })),
     ...messagesToItems(session.state?.messages ?? [], () => nextId++),
   ];
 }
@@ -198,6 +201,7 @@ export function App({
   checkpoints,
   fullscreen = false,
   initialTheme,
+  notices = [],
 }: Props) {
   const { exit } = useApp();
   const { stdout } = useStdout();
@@ -221,7 +225,12 @@ export function App({
   const viewportHeight = Math.max(1, rows - 1); // Ink positions the cursor from the line after the frame.
   const resumed = useRef(Boolean(session.title || session.name));
   const [items, setItems] = useState(() =>
-    buildItems(session, permissions.projectRoot, session.name || session.title),
+    buildItems(
+      session,
+      permissions.projectRoot,
+      session.name || session.title,
+      notices,
+    ),
   );
   const [history, setHistory] = useState(() => promptHistory(session));
   const [runtime, setRuntime] = useState({ config, tools, complete });
@@ -289,6 +298,7 @@ export function App({
         next,
         permissions.projectRoot,
         restoring ? next.name || next.title : "",
+        notices,
       ),
     );
   }
@@ -399,7 +409,7 @@ export function App({
     if (setting?.kind === "model") return openPicker("model", "", id);
     if (isExternalKey(id as KeyName)) {
       updatePicker();
-      push("info", `${id} is set in your environment or .env. Change it there`);
+      push("info", `${id} is set in your environment. Change it there`);
       return;
     }
     updatePicker({ kind: "config", query: "", editing: id });
@@ -568,6 +578,7 @@ export function App({
           result.session,
           permissions.projectRoot,
           resumed.current ? result.session.name || result.session.title : "",
+          notices,
         ),
       );
       const files = result.files.length

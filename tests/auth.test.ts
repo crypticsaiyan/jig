@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadApiKeys, readApiKey, saveApiKey } from "../src/auth";
@@ -42,14 +42,18 @@ test("the agent can't read the key files without asking", () => {
   expect(isSensitive(PATHS.tavilyKey)).toBe(true);
 });
 
-test("without a key or a terminal, jig explains instead of prompting", async () => {
+test("without a key or a terminal, jig explains; a project's .env doesn't count", async () => {
   const cli = join(import.meta.dir, "../src/cli.ts");
-  const child = Bun.spawn([process.execPath, cli, "-p", "hi"], {
-    cwd: dir,
-    env: { PATH: process.env.PATH, HOME: dir },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  writeFileSync(join(dir, ".env"), "OPENROUTER_API_KEY=from-project\n");
+  const child = Bun.spawn(
+    [process.execPath, "--no-env-file", cli, "-p", "hi"],
+    {
+      cwd: dir,
+      env: { PATH: process.env.PATH, HOME: dir },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   expect(await new Response(child.stderr).text()).toContain(
     "no OpenRouter key",
   );

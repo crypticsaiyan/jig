@@ -87,8 +87,8 @@ cd ~/code/my-project
 jig</code></pre>
           </div>
           <p>
-            jig also reads the key from a <code>.env</code> file in the folder
-            you start it in.
+            jig ignores the project's <code>.env</code> file, so it never uses a
+            key that belongs to the project.
           </p>
           <h3>Turn on the sandbox</h3>
           <p>
@@ -713,12 +713,12 @@ description: How to publish a new version
         <section id="trouble">
           <div class="jay" data-jay="oops"></div>
           <h2>Troubleshooting</h2>
-          <h3>"OPENROUTER_API_KEY is not set"</h3>
+          <h3>"no OpenRouter key"</h3>
           <p>
-            Export the key in the shell you start jig from, or put it in a
-            <code>.env</code> file in that folder.
+            Export the key in the shell you start jig from, or start
+            <code>jig</code> without <code>-p</code> and paste it once.
           </p>
-          <h3>"sandbox off: bwrap missing or blocked"</h3>
+          <h3>"Sandbox off"</h3>
           <p>
             Install <code>bubblewrap</code>. If it is installed, your system may
             block it: some distributions restrict user namespaces, which it

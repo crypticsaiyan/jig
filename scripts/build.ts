@@ -12,6 +12,10 @@ const result = await Bun.build({
     // so the binary runs in Debian/Ubuntu containers (Terminal-Bench), not just here
     target: "bun-linux-x64-baseline",
     outfile: join(root, "dist/jig"),
+    // jig starts in other people's projects: their .env could swap the API key,
+    // and a bunfig.toml preload would run their code before jig does
+    autoloadDotenv: false,
+    autoloadBunfig: false,
   },
   plugins: [
     {

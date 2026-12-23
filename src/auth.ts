@@ -1,8 +1,7 @@
-// API keys: from the environment or .env, else the files jig saved
+// API keys: from the environment, else the files jig saved
 
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import dotenv from "dotenv";
 import { PATHS } from "./config";
 
 export type KeyName = "OPENROUTER_API_KEY" | "TAVILY_API_KEY";
@@ -36,9 +35,9 @@ export async function saveApiKey(path: string, key: string): Promise<void> {
   }
 }
 
-// puts the keys in process.env, where the rest of jig reads them
+// puts the keys in process.env, where the rest of jig reads them;
+// never from .env: it belongs to the project jig works on
 export async function loadApiKeys(files = KEY_FILES): Promise<void> {
-  dotenv.config({ quiet: true });
   for (const name of Object.keys(files) as KeyName[]) {
     if (process.env[name]) {
       external.add(name);

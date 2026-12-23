@@ -25,7 +25,6 @@
   },
   "dependencies": {
     "@openrouter/sdk": "^1.2.66",
-    "dotenv": "^17.4.2",
     "ink": "^7.1.1",
     "marked": "^18.1.0",
     "react": "^19.3.0",
