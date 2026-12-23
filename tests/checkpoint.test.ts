@@ -125,12 +125,15 @@ for (const n of [1, 2]) {
 const look = (r) => r && ({ a: readFileSync("a.txt", "utf-8"), messages: r.session.state?.messages.length ?? 0, files: r.files });
 // a shell or editor sitting in the folder must keep seeing it: same folder, file always there
 const folder = statSync(".jig/sessions").ino;
+s.name = "Renamed chat";
+s.model = "test/new-model";
 const steps = [];
 for (const step of ["undo", "undo", "undo", "redo", "redo", "redo"]) {
   const r = step === "undo" ? await undoTurn(s, root) : await redoTurn(s, root);
   steps.push(r ? look(r) : null);
   if (r) s = r.session;
   if (statSync(".jig/sessions").ino !== folder || !existsSync(sessionPath(s))) steps.push("session folder replaced");
+  if (s.name !== "Renamed chat" || s.model !== "test/new-model") steps.push("session preferences rewound");
 }
 console.log(JSON.stringify(steps));
 `,
@@ -248,5 +251,38 @@ console.log(JSON.stringify({
       canUndo: false,
       canRedo: false,
     });
+  });
+});
+
+test("the session picker handles older saves and opens the most recently used chat", async () => {
+  const root = mkdtempSync(join(tmpdir(), "jig-session-list-"));
+  const home = mkdtempSync(join(tmpdir(), "jig-cp-home-"));
+  const result = await inProject(
+    root,
+    home,
+    `
+import { writeFileSync } from "node:fs";
+import { createSession, listSessions, loadLatestSession, loadSession, saveSession } from "${SRC}/session/store";
+const older = { ...createSession("first"), id: "2026-12-01T00:00:00.000Z", updatedAt: "3000", name: "Named", model: "test/picked" };
+const newer = { ...createSession("second"), id: "2026-12-02T00:00:00.000Z", updatedAt: "2000" };
+await saveSession(older);
+await saveSession(newer);
+writeFileSync(".jig/sessions/2026-12-03T00-00-00-000Z.json", "broken json");
+const sessions = await listSessions();
+console.log(JSON.stringify({
+  labels: sessions.map((session) => session.name ?? session.title),
+  latest: (await loadLatestSession())?.id,
+  selectedModel: (await loadSession(older.id))?.model,
+  legacySession: (await loadSession(newer.id))?.title,
+  escaped: Boolean(await loadSession("../other")),
+}));
+`,
+  );
+  expect(result).toEqual({
+    labels: ["Named", "second"],
+    latest: "2026-12-01T00:00:00.000Z",
+    selectedModel: "test/picked",
+    legacySession: "second",
+    escaped: false,
   });
 });

@@ -8,8 +8,15 @@ export type Rewind = { session: Session; files: string[] };
 
 // the session as a snapshot held it; none means before the first turn
 function parse(saved: string | undefined, session: Session): Session {
-  if (saved) return JSON.parse(saved) as Session;
-  return { ...createSession(""), id: session.id };
+  const restored: Session = saved
+    ? JSON.parse(saved)
+    : { ...createSession(""), id: session.id, createdAt: session.createdAt };
+  return {
+    ...restored,
+    updatedAt: Date.now().toString(),
+    ...(session.name && { name: session.name }),
+    ...(session.model && { model: session.model }),
+  };
 }
 
 // back to before the last turn; undefined when there is nothing to undo

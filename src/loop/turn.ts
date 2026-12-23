@@ -66,6 +66,7 @@ export async function runTurn(
   }
 
   session.updatedAt = Date.now().toString();
+  session.model = deps.config.loopModel;
   if (session.title === "") session.title = text.slice(0, UI.titleMaxChars);
 
   // saved after every step, so a crash mid-turn loses at most one step
