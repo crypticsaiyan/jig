@@ -33,3 +33,5 @@ __pycache__/
 
 # manual testing repo (own git repo)
 playground/
+
+.claude/
