@@ -2,7 +2,8 @@
 // filesystem read-only, project and /tmp writable, home, secrets and env hidden, no network
 
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { SANDBOX } from "../config";
@@ -13,6 +14,7 @@ import {
   repoAround,
   toolchains,
 } from "./home";
+import { mountTarget } from "./links";
 import { isSensitive } from "../permission/path";
 import { PROTECTED } from "../permission/policy";
 
@@ -82,20 +84,42 @@ const SKIP_DIRS = new Set([
   ".cache",
 ]);
 
-// secret files at any depth (packages/api/.env too); symlinks aren't followed
-function findSecrets(dir: string): string[] {
-  let entries;
+// bwrap can't mount over a symlink, so hide what it points to; dangling ones hide nothing
+function realPaths(paths: string[]): string[] {
+  return [...new Set(paths.filter(existsSync).map((p) => realpathSync(p)))];
+}
+
+const PARALLEL_READS = 64;
+
+async function listFolder(dir: string) {
   try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
+    return await readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    // skipping a folder jig could read later would leave its secrets visible
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EMFILE" || code === "ENFILE") throw error;
     return []; // unreadable folder
   }
-  return entries.flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory())
-      return SKIP_DIRS.has(entry.name) ? [] : findSecrets(path);
-    return isSensitive(path) ? [path] : [];
-  });
+}
+
+// secret files at any depth (packages/api/.env too); symlinked folders aren't followed
+async function findSecrets(dirs: string[]): Promise<string[]> {
+  const found: string[] = [];
+  const waiting = [...dirs];
+  while (waiting.length > 0) {
+    const batch = waiting.splice(-PARALLEL_READS);
+    const listed = await Promise.all(batch.map(listFolder));
+    listed.forEach((entries, i) => {
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          if (!SKIP_DIRS.has(entry.name))
+            waiting.push(join(batch[i]!, entry.name));
+        } else if (isSensitive(entry.name))
+          found.push(join(batch[i]!, entry.name)); // join only matches: it's slow
+      }
+    });
+  }
+  return found;
 }
 
 function isDirectory(path: string): boolean {
@@ -117,17 +141,17 @@ export type SandboxOptions = {
   readable?: string[]; // paths an MCP server's own command names
 };
 
-export function sandboxArgs(
+export async function sandboxArgs(
   command: string,
   projectRoot: string,
   network = false,
   options: SandboxOptions = {},
-): string[] {
+): Promise<string[]> {
   // $HOME and the real home differ if HOME was changed
   const homes = realHomes([homedir(), REAL_HOME ?? homedir()]);
-  const secretsInHome = homes
-    .flatMap((home) => SANDBOX.maskedHome.map((p) => join(home, p)))
-    .filter((p) => existsSync(p));
+  const secretsInHome = realPaths(
+    homes.flatMap((home) => SANDBOX.maskedHome.map((p) => join(home, p))),
+  );
 
   const folders = options.mappedFrom
     ? [projectRoot, options.mappedFrom]
@@ -147,14 +171,16 @@ export function sandboxArgs(
     .sort((a, b) => a.length - b.length);
 
   const searched = [...folders.map((dir, i) => repos[i]?.top ?? dir), ...named];
-  const secretsInProject = [
-    ...new Set(searched.flatMap((path) => findSecrets(path))),
-  ].filter((p) => !options.readable?.includes(p)); // named on purpose
+  const namedOnPurpose = realPaths(options.readable ?? []);
+  const secretsInProject = realPaths(await findSecrets(searched)).filter(
+    (p) => !namedOnPurpose.includes(p),
+  );
 
   makeProtectedDirs(projectRoot);
-  const protectedPaths = PROTECTED.map((p) => join(projectRoot, p)).filter(
-    (p) => existsSync(p),
-  );
+  const protectedPaths = PROTECTED.map((p) => join(projectRoot, p))
+    .filter((p) => existsSync(p))
+    .map((p) => mountTarget(p, projectRoot))
+    .filter((p) => p !== undefined);
   // in a worktree .git is a file; repointing it would make jig's own git run planted config
   const dotGit = join(projectRoot, ".git");
   if (existsSync(dotGit) && !isDirectory(dotGit)) protectedPaths.push(dotGit);
@@ -233,7 +259,7 @@ export async function sandboxProblem(
   if (problem || !projectRoot || isWithin(projectRoot, homedir()))
     return problem;
   try {
-    return await tryBwrap(sandboxArgs("true", projectRoot));
+    return await tryBwrap(await sandboxArgs("true", projectRoot));
   } catch (error) {
     return { missing: false, message: String(error) };
   }

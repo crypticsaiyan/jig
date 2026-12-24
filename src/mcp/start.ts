@@ -3,8 +3,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { sandboxArgs } from "../sandbox/bwrap";
+import { protectedLinks } from "../sandbox/links";
 import { startProxy } from "../sandbox/proxy";
 import type { Tool } from "../tool/types";
 import { connect, type McpClient } from "./client";
@@ -44,6 +45,12 @@ async function spawnServer(
     };
   if (!canSandbox.sandbox)
     throw new Error("needs the sandbox (bwrap), which isn't available");
+  // a server runs all session, so there is no "after the command" to check links
+  const [link] = protectedLinks(root);
+  if (link)
+    throw new Error(
+      `can't be sandboxed while ${relative(root, link.path)} is a symlink`,
+    );
 
   const domains = [...allowedDomains, ...(REGISTRIES[command] ?? [])];
   let stopProxy: (() => void) | undefined;
@@ -57,7 +64,7 @@ async function spawnServer(
   const cacheDir = join(homedir(), ".cache", "jig", "mcp", server.name);
   mkdirSync(cacheDir, { recursive: true });
   const line = [command, ...args].map(quote).join(" ");
-  const bwrap = sandboxArgs(line, root, domains.length > 0, {
+  const bwrap = await sandboxArgs(line, root, domains.length > 0, {
     ...(proxySocket ? { proxySocket } : {}),
     env,
     cacheDir,

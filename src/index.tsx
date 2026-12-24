@@ -267,7 +267,7 @@ const initialTheme = await loadTheme();
 const inHome = holdsHome(process.cwd());
 if (inHome)
   notice(
-    "You started jig in your home folder, so /undo is off and commands are slow. Start it inside a project instead.",
+    "You started jig in your home folder, so commands can change most of your files, /undo is off and commands start slower. Start it inside a project instead.",
   );
 const checkpoints = !inHome && (await canSnapshot());
 startRawMode();

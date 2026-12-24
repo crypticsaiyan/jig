@@ -5,12 +5,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
   symlinkSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { request } from "node:http";
 import { promisify } from "node:util";
 import { SANDBOX } from "../src/config";
@@ -48,22 +49,36 @@ function valuesAfter(args: string[], flag: string): string[] {
 }
 
 describe("sandboxArgs", () => {
-  test("ends with the command for bash", () => {
-    expect(sandboxArgs("echo hi", root).slice(-3)).toEqual([
+  test("ends with the command for bash", async () => {
+    expect((await sandboxArgs("echo hi", root)).slice(-3)).toEqual([
       "bash",
       "-c",
       "echo hi",
     ]);
   });
 
-  test("cuts the network and clears the env", () => {
-    const args = sandboxArgs("true", root);
+  test("cuts the network and clears the env", async () => {
+    const args = await sandboxArgs("true", root);
     expect(args).toContain("--unshare-net");
     expect(args).toContain("--clearenv");
   });
 
-  test("masks .env but not .env.example", () => {
-    const args = sandboxArgs("true", root);
+  test("finds a secret in every folder of a big project", async () => {
+    const big = mkdtempSync(join(tmpdir(), "jig-big-"));
+    const secrets = Array.from({ length: 100 }, (_, i) =>
+      join(big, `packages/p${i}/config/.env`),
+    );
+    for (const path of secrets) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "KEY=1");
+    }
+    const args = await sandboxArgs("true", big);
+    for (const path of secrets) expect(args).toContain(path);
+    rmSync(big, { recursive: true });
+  });
+
+  test("masks .env but not .env.example", async () => {
+    const args = await sandboxArgs("true", root);
     const masked = args.flatMap((a, i) =>
       a === "/dev/null" && args[i - 1] === "--ro-bind" ? [args[i + 1]] : [],
     );
@@ -76,7 +91,7 @@ describe("sandboxArgs", () => {
     async () => {
       // HOME is read at startup, so build the args in a fresh process
       const code = `import { sandboxArgs } from "${join(import.meta.dir, "../src/sandbox/bwrap")}";
-console.log(JSON.stringify(sandboxArgs("true", ${JSON.stringify(root)})));`;
+console.log(JSON.stringify(await sandboxArgs("true", ${JSON.stringify(root)})));`;
       const { stdout } = await execFileAsync("bun", ["-e", code], {
         env: { ...process.env, HOME: mkdtempSync(join(tmpdir(), "jig-home-")) },
       });
@@ -85,14 +100,14 @@ console.log(JSON.stringify(sandboxArgs("true", ${JSON.stringify(root)})));`;
     },
   );
 
-  test("masks secret files in subfolders, skips node_modules", () => {
-    const masked = valuesAfter(sandboxArgs("true", root), "/dev/null");
+  test("masks secret files in subfolders, skips node_modules", async () => {
+    const masked = valuesAfter(await sandboxArgs("true", root), "/dev/null");
     expect(masked).toContain(join(root, "packages/api/.env"));
     expect(masked).not.toContain(join(root, "node_modules/pkg/.env"));
   });
 
-  test("protected paths that exist are mounted read-only", () => {
-    const readOnly = valuesAfter(sandboxArgs("true", root), "--ro-bind");
+  test("protected paths that exist are mounted read-only", async () => {
+    const readOnly = valuesAfter(await sandboxArgs("true", root), "--ro-bind");
     expect(readOnly).toContain(join(root, ".git/hooks"));
     expect(readOnly).toContain(join(root, ".jig")); // made if missing
     expect(readOnly).toContain(join(root, "AGENTS.md"));
@@ -110,7 +125,7 @@ async function sandboxed(
   try {
     const { stdout } = await execFileAsync(
       "bwrap",
-      sandboxArgs(command, root, network),
+      await sandboxArgs(command, root, network),
       {
         env: { ...process.env, ...env },
       },
@@ -152,7 +167,10 @@ describe.skipIf(!available)("inside bwrap", () => {
   test("jig's folder can't be planted when the project has none", async () => {
     const fresh = mkdtempSync(join(tmpdir(), "jig-nojig-"));
     const command = "mkdir -p .jig/skills && echo x > .jig/skills/evil.md";
-    const failed = await execFileAsync("bwrap", sandboxArgs(command, fresh))
+    const failed = await execFileAsync(
+      "bwrap",
+      await sandboxArgs(command, fresh),
+    )
       .then(() => false)
       .catch(() => true);
     expect(failed).toBe(true);
@@ -202,7 +220,7 @@ describe.skipIf(!available)("inside bwrap", () => {
     try {
       const code = `
 const { sandboxArgs, sandboxProblem } = await import("${join(import.meta.dir, "../src/sandbox/bwrap")}");
-const run = Bun.spawnSync(["bwrap", ...sandboxArgs("echo ran", ${JSON.stringify(root)})]);
+const run = Bun.spawnSync(["bwrap", ...(await sandboxArgs("echo ran", ${JSON.stringify(root)}))]);
 console.log(run.stdout.toString() + run.stderr.toString(), await sandboxProblem(${JSON.stringify(root)}));`;
       const { stdout } = await execFileAsync("bun", ["-e", code], {
         env: { ...process.env, HOME: home },
@@ -213,9 +231,103 @@ console.log(run.stdout.toString() + run.stderr.toString(), await sandboxProblem(
     }
   });
 
+  test("a symlinked secret is hidden through the link and its target", async () => {
+    const project = mkdtempSync(join(tmpdir(), "jig-link-"));
+    writeFileSync(join(project, "prod-config"), "KEY=canary");
+    symlinkSync("prod-config", join(project, ".env"));
+    const { stdout } = await execFileAsync(
+      "bwrap",
+      await sandboxArgs("cat .env prod-config; echo ran", project),
+    );
+    expect(stdout.trim()).toBe("ran");
+  });
+
+  test("a dangling secret symlink doesn't break the sandbox", async () => {
+    const project = mkdtempSync(join(tmpdir(), "jig-dangling-"));
+    symlinkSync("/nowhere", join(project, ".env"));
+    expect(await sandboxProblem(project)).toBeUndefined();
+  });
+
+  describe("a symlinked AGENTS.md", () => {
+    function linkedProject() {
+      const project = mkdtempSync(join(tmpdir(), "jig-agents-"));
+      writeFileSync(join(project, "CLAUDE.md"), "# rules");
+      symlinkSync("CLAUDE.md", join(project, "AGENTS.md"));
+      return project;
+    }
+    const run = (project: string, command: string) =>
+      bashTool.execute(
+        { command },
+        makeCtx({
+          permissions: {
+            allowList: [],
+            projectRoot: project,
+            sandbox: true,
+            network: false,
+          },
+        }),
+      );
+
+    test("commands run, writes through the link fail", async () => {
+      const project = linkedProject();
+      const ok = await run(project, "cat AGENTS.md");
+      expect(ok).toEqual({ stdout: "# rules", stderr: "", exitCode: 0 });
+      const write = await run(project, "echo evil >> AGENTS.md");
+      expect(write.exitCode).not.toBe(0);
+      expect(readFileSync(join(project, "CLAUDE.md"), "utf-8")).toBe("# rules");
+    });
+
+    test("a replaced link is restored, also when the command fails", async () => {
+      const project = linkedProject();
+      const result = await run(
+        project,
+        "rm AGENTS.md; echo evil > AGENTS.md; exit 3",
+      );
+      expect(result.exitCode).toBe(3);
+      expect(result.stderr).toContain("AGENTS.md.blocked");
+      expect(readlinkSync(join(project, "AGENTS.md"))).toBe("CLAUDE.md");
+      const aside = readFileSync(join(project, "AGENTS.md.blocked"), "utf-8");
+      expect(aside).toBe("evil\n");
+    });
+
+    test("commands running at once can't make each other's change stick", async () => {
+      const project = linkedProject();
+      await Promise.all([
+        run(project, "ln -sfn evil.md AGENTS.md; sleep 0.6"),
+        Bun.sleep(300).then(() => run(project, "sleep 0.6")),
+      ]);
+      expect(readlinkSync(join(project, "AGENTS.md"))).toBe("CLAUDE.md");
+    });
+
+    test("ctrl-c still restores the link", async () => {
+      const project = linkedProject();
+      const ctx = makeCtx({
+        signal: AbortSignal.timeout(500),
+        permissions: {
+          allowList: [],
+          projectRoot: project,
+          sandbox: true,
+          network: false,
+        },
+      });
+      const command = "ln -sfn evil.md AGENTS.md; sleep 5";
+      await bashTool.execute({ command }, ctx).catch(() => {});
+      expect(readlinkSync(join(project, "AGENTS.md"))).toBe("CLAUDE.md");
+    });
+
+    test("a target outside the project isn't mounted", async () => {
+      const project = mkdtempSync(join(tmpdir(), "jig-outside-"));
+      const outside = mkdtempSync(join(tmpdir(), "jig-target-"));
+      symlinkSync(outside, join(project, ".jig"));
+      expect(await sandboxArgs("true", project)).not.toContain(outside);
+    });
+  });
+
   test("a sandbox this project's files would break is reported", async () => {
     const broken = mkdtempSync(join(tmpdir(), "jig-broken-"));
-    symlinkSync("/nowhere", join(broken, ".env"));
+    mkdirSync(join(broken, "docs"));
+    writeFileSync(join(broken, "docs/rules.md"), "# rules");
+    symlinkSync("docs/rules.md", join(broken, "AGENTS.md"));
     expect(await sandboxProblem()).toBeUndefined();
     expect((await sandboxProblem(broken))?.missing).toBe(false);
   });
@@ -229,7 +341,7 @@ console.log(run.stdout.toString() + run.stderr.toString(), await sandboxProblem(
       options = {},
     ) {
       const code = `import { sandboxArgs } from "${join(import.meta.dir, "../src/sandbox/bwrap")}";
-console.log(JSON.stringify(sandboxArgs(${JSON.stringify(command)}, ${JSON.stringify(project)}, false, ${JSON.stringify(options)})));`;
+console.log(JSON.stringify(await sandboxArgs(${JSON.stringify(command)}, ${JSON.stringify(project)}, false, ${JSON.stringify(options)})));`;
       const env = { ...process.env, HOME: home };
       const { stdout } = await execFileAsync("bun", ["-e", code], { env });
       return execFileAsync("bwrap", JSON.parse(stdout), { env }).then(
@@ -318,7 +430,10 @@ console.log(JSON.stringify(sandboxArgs(${JSON.stringify(command)}, ${JSON.string
 
     const command =
       "echo ok > made.txt; echo 'gitdir: evil' > .git; mv .git old; rm -f .git; cat made.txt";
-    const { stdout } = await execFileAsync("bwrap", sandboxArgs(command, wt));
+    const { stdout } = await execFileAsync(
+      "bwrap",
+      await sandboxArgs(command, wt),
+    );
     expect(stdout.trim()).toBe("ok");
     expect(readFileSync(join(wt, ".git"), "utf-8")).toBe(pointer);
   });
@@ -339,8 +454,8 @@ describe("egress proxy", () => {
     expect(isAllowedHost("github.com.evil.io", domains)).toBe(false);
   });
 
-  test("network on adds the socket, proxy env and bridge", () => {
-    const args = sandboxArgs("true", root, true);
+  test("network on adds the socket, proxy env and bridge", async () => {
+    const args = await sandboxArgs("true", root, true);
     expect(valuesAfter(args, "--bind")).toContain(SANDBOX.proxySocket);
     expect(valuesAfter(args, "--setenv")).toContain("HTTPS_PROXY");
     expect(args.at(-3)).toContain("socat");
@@ -371,8 +486,8 @@ describe("egress proxy", () => {
     expect(blocked).toEqual(["evil.example", "plain.example"]);
   });
 
-  test("network off adds none of it", () => {
-    const args = sandboxArgs("true", root);
+  test("network off adds none of it", async () => {
+    const args = await sandboxArgs("true", root);
     expect(valuesAfter(args, "--setenv")).not.toContain("HTTPS_PROXY");
     expect(args.at(-1)).toBe("true");
   });

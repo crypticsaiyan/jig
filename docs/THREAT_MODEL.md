@@ -34,7 +34,7 @@ Even when the model is fooled:
 - No secret leaves the machine: sandboxed commands have no network except the allowed domains, and secret files and env vars are hidden from them.
 - Nothing outside the project is written: the sandbox mounts the rest read-only.
 - The home folder is hidden, except the project's git repo and the toolchains listed in `SANDBOX.visibleHome`. Other projects, app logins and shell history aren't readable. If jig is started in the home folder itself, only known secret files are hidden.
-- Git hooks, git config, `.jig` and `AGENTS.md` can't be changed without the user: they run or load in later sessions, outside the sandbox.
+- Git hooks, git config, `.jig` and `AGENTS.md` can't be changed without the user: they run or load in later sessions, outside the sandbox. If one is a symlink, its target is read-only and the link is restored after each command.
 - `web_fetch` never reaches local or private addresses (localhost, home network, cloud metadata), even through redirects or names that resolve there.
 - Anything outside these rules asks the user first; headless runs deny it.
 

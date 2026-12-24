@@ -1,9 +1,11 @@
+import type { RunContext } from "../../loop/types";
 import type { Tool } from "../types";
 import { promisify } from "node:util";
-import { exec, execFile } from "node:child_process";
+import { exec, execFile, type ChildProcess } from "node:child_process";
 import z from "zod";
 import { SANDBOX, TOOLS } from "../../config";
 import { sandboxArgs } from "../../sandbox/bwrap";
+import { guardLinks } from "../../sandbox/links";
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -15,6 +17,68 @@ type ExecFailure = Error & {
   stdout?: string;
   stderr?: string;
 };
+
+// ctrl-c rejects before the process is gone
+async function exited(child: ChildProcess) {
+  if (child.pid && child.exitCode === null && child.signalCode === null)
+    await new Promise((done) => child.once("exit", done));
+}
+
+async function run(
+  command: string,
+  sandboxed: boolean,
+  ctx: RunContext,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const options = {
+    signal: ctx.signal,
+    maxBuffer: TOOLS.bashMaxBufferBytes,
+    timeout: TOOLS.bashTimeoutMs,
+    cwd: ctx.permissions.projectRoot,
+  };
+  let child: ChildProcess | undefined;
+  try {
+    const running = sandboxed
+      ? execFileAsync(
+          "bwrap",
+          await sandboxArgs(
+            command,
+            ctx.permissions.projectRoot,
+            ctx.permissions.network,
+            { mappedFrom: ctx.permissions.mappedFrom },
+          ),
+          options,
+        )
+      : execAsync(command, options);
+    child = running.child;
+    child.stdin?.end(); // nothing to read: commands waiting for input end now
+    const { stdout, stderr } = await running;
+    return { stdout, stderr, exitCode: 0 };
+  } catch (error) {
+    const failure = error as ExecFailure;
+    // killed by our timeout (ctrl-c aborts instead and is rethrown below)
+    if (failure.killed && !ctx.signal.aborted) {
+      return {
+        stdout: failure.stdout ?? "",
+        stderr: `${failure.stderr ?? ""}\n[jig: killed after ${TOOLS.bashTimeoutMs / 1000}s. Don't run watch modes, servers or other commands that keep running]`,
+        exitCode: 124,
+      };
+    }
+    if (typeof failure.code === "number") {
+      return {
+        stdout: failure.stdout ?? "",
+        stderr: failure.stderr ?? "",
+        exitCode: failure.code,
+      };
+    }
+
+    const reason = failure.signal
+      ? `killed by ${failure.signal}`
+      : (failure.message ?? String(error));
+    throw new Error(`Bash execution failed: ${reason}`);
+  } finally {
+    if (sandboxed && child) await exited(child);
+  }
+}
 
 export const bashTool: Tool<
   { command: z.ZodString; unsandboxed: z.ZodOptional<z.ZodBoolean> },
@@ -39,51 +103,15 @@ export const bashTool: Tool<
     value: command,
   }),
   execute: async ({ command, unsandboxed }, ctx) => {
-    const options = {
-      signal: ctx.signal,
-      maxBuffer: TOOLS.bashMaxBufferBytes,
-      timeout: TOOLS.bashTimeoutMs,
-      cwd: ctx.permissions.projectRoot,
-    };
-    try {
-      const running =
-        ctx.permissions.sandbox && !unsandboxed
-          ? execFileAsync(
-              "bwrap",
-              sandboxArgs(
-                command,
-                ctx.permissions.projectRoot,
-                ctx.permissions.network,
-                { mappedFrom: ctx.permissions.mappedFrom },
-              ),
-              options,
-            )
-          : execAsync(command, options);
-      running.child.stdin?.end(); // nothing to read: commands waiting for input end now
-      const { stdout, stderr } = await running;
-      return { stdout, stderr, exitCode: 0 };
-    } catch (error) {
-      const failure = error as ExecFailure;
-      // killed by our timeout (ctrl-c aborts instead and is rethrown below)
-      if (failure.killed && !ctx.signal.aborted) {
-        return {
-          stdout: failure.stdout ?? "",
-          stderr: `${failure.stderr ?? ""}\n[jig: killed after ${TOOLS.bashTimeoutMs / 1000}s. Don't run watch modes, servers or other commands that keep running]`,
-          exitCode: 124,
-        };
-      }
-      if (typeof failure.code === "number") {
-        return {
-          stdout: failure.stdout ?? "",
-          stderr: failure.stderr ?? "",
-          exitCode: failure.code,
-        };
-      }
-
-      const reason = failure.signal
-        ? `killed by ${failure.signal}`
-        : (failure.message ?? String(error));
-      throw new Error(`Bash execution failed: ${reason}`);
-    }
+    if (!ctx.permissions.sandbox || unsandboxed)
+      return run(command, false, ctx);
+    const checkLinks = guardLinks(ctx.permissions.projectRoot);
+    let warnings: string[] = [];
+    const result = await run(command, true, ctx).finally(() => {
+      warnings = checkLinks();
+    });
+    if (warnings.length > 0)
+      result.stderr = [result.stderr, ...warnings].filter(Boolean).join("\n");
+    return result;
   },
 };
