@@ -4,6 +4,7 @@
   "description": "Terminal coding harness from scratch",
   "license": "MIT",
   "author": "Rahul Joshi",
+  "homepage": "https://jig.codes",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/crypticsaiyan/jig.git"

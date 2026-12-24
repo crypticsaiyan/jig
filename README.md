@@ -4,6 +4,8 @@
 
 **A terminal coding harness, built from scratch.**
 
+[Website](https://jig.codes) · [Docs](https://jig.codes/docs/)
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-f7f3ea?style=flat-square&labelColor=171716)](LICENSE)
 [![Platform: Linux](https://img.shields.io/badge/platform-Linux-f7f3ea?style=flat-square&labelColor=171716&logo=linux&logoColor=f7f3ea)](#install)
 [![Runtime: Bun](https://img.shields.io/badge/runtime-Bun-f7f3ea?style=flat-square&labelColor=171716&logo=bun&logoColor=f7f3ea)](https://bun.sh)
