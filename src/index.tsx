@@ -31,6 +31,17 @@ const flagValue = (name: string): string | undefined => {
   return i === -1 ? undefined : process.argv[i + 1];
 };
 
+// a limit that isn't a number would never be reached
+function limitFlag(name: string): number | undefined {
+  if (!process.argv.includes(name)) return undefined;
+  const value = Number(flagValue(name));
+  if (Number.isInteger(value) && value > 0) return value;
+  console.error(`${name} needs a whole number above 0`);
+  process.exit(1);
+}
+const maxIterations = limitFlag("--max-iterations");
+const maxTokens = limitFlag("--max-tokens");
+
 // benchmarks pick the model and limits per run
 const requestedModel = flagValue("--model");
 const fallbackModel = flagValue("--fallback-model");
@@ -187,10 +198,8 @@ async function modelRuntime(loopModel: string) {
   const config = {
     ...CONFIG,
     loopModel,
-    maxIterations: Number(
-      flagValue("--max-iterations") ?? CONFIG.maxIterations,
-    ),
-    maxTokens: Number(flagValue("--max-tokens") ?? CONFIG.maxTokens),
+    maxIterations: maxIterations ?? CONFIG.maxIterations,
+    maxTokens: maxTokens ?? CONFIG.maxTokens,
     contextWindow: await getContextWindow(
       loopModel,
       CONFIG.contextWindow,

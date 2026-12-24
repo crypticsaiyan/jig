@@ -21,7 +21,7 @@ There is no agent framework underneath. The loop, tools, permissions, sandbox an
 
 - **Sandboxed shell.** Commands run in [bubblewrap](https://github.com/containers/bubblewrap): only the project is writable, your home folder is hidden, and network access is limited to an allowlist.
 - **Parallel sub-agents.** Each one works in its own git worktree, and its changes merge back when it finishes.
-- **Undo that covers everything.** `/undo` rolls back the conversation and the files together, including changes made by shell commands, without touching your git history.
+- **Undo that covers everything.** `/undo` rolls back the conversation and the files together, including changes made by shell commands, without touching your git history or files you edited afterwards.
 - **Long sessions.** Old tool output is pruned, earlier turns are summarized, and prompts are cached.
 - **Crash-safe.** The session is saved after every step, so `jig -c` picks up where it stopped.
 - **Extensible.** MCP servers, skills, `AGENTS.md` and web search.

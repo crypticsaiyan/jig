@@ -3,7 +3,7 @@ import { compactState, estimateTokens } from "./compaction";
 import { prune } from "../context/prune";
 import type { AgentMessage } from "../provider";
 import { dispatchTool } from "./dispatch";
-import type { Statistics } from "../provider/types";
+import type { AssistantMessage } from "../provider/types";
 import type {
   LoopInput,
   LoopOutput,
@@ -18,6 +18,15 @@ const INTERRUPT_NOTE: AgentMessage = {
   type: "user",
   content: "[Request interrupted by user]",
 };
+
+// calls that never run have no results, and some providers reject such a history
+function withoutCalls(message: AssistantMessage): AssistantMessage {
+  if (!message.toolCalls?.length) return message;
+  return {
+    type: "assistant",
+    content: message.content || "[Reply ended before its tool call could run]",
+  };
+}
 
 export async function runLoop(input: LoopInput): Promise<LoopOutput> {
   const ctx: RunContext = input.ctx;
@@ -138,10 +147,13 @@ export async function runLoop(input: LoopInput): Promise<LoopOutput> {
     //    "Context %: ",
     //    (lastPromptTokens / input.config.contextWindow) * 100,
     //  );
-    messages.push(completion.message);
-    lastMessageView.push(completion.message);
-
     const finishReason = completion.finishReason;
+    const message =
+      finishReason === "tool_calls"
+        ? completion.message
+        : withoutCalls(completion.message);
+    messages.push(message);
+    lastMessageView.push(message);
 
     if (finishReason === "tool_calls") {
       if (completion.message.toolCalls) {

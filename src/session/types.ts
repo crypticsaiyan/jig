@@ -10,5 +10,6 @@ export type Session = {
   model?: string;
   state: LoopState | undefined;
   checkpoints?: string[]; // snapshot ids, one per turn, oldest first
+  turnEnds?: Record<string, string>; // snapshot id -> the one after its turn
   undone?: string[]; // snapshots taken by /undo, for /redo
 };

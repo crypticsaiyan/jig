@@ -30,7 +30,7 @@ export type TurnResult = {
   result: LoopOutput;
   budget: TokenBudget; // what the turn spent, sub-agents included
   saveError?: string;
-  checkpointError?: string; // the turn ran, but /undo can't go back past it
+  checkpointError?: string; // the turn ran, but /undo is limited
 };
 
 let tooSlow = false; // this run's folder; don't wait for the timeout every turn
@@ -52,18 +52,17 @@ export async function runTurn(
     cacheWriteTokens: 0,
   };
   let checkpointError: string | undefined;
+  let checkpoint: string | undefined;
+  const takeSnapshot = (signal?: AbortSignal) =>
+    snapshot(deps.permissions.projectRoot, sessionPath(session), signal);
   if (deps.checkpoints && !tooSlow) {
     try {
-      const id = await snapshot(
-        deps.permissions.projectRoot,
-        sessionPath(session),
-        io.signal,
-      );
-      session.checkpoints = [...(session.checkpoints ?? []), id];
+      checkpoint = await takeSnapshot(io.signal);
+      session.checkpoints = [...(session.checkpoints ?? []), checkpoint];
       session.undone = []; // a new turn ends the redo chain
     } catch (error) {
       tooSlow = error instanceof SnapshotTooSlow;
-      checkpointError = error instanceof Error ? error.message : String(error);
+      checkpointError = `no undo point for this turn: ${error instanceof Error ? error.message : error}`;
       session.checkpoints = [];
       session.undone = [];
     }
@@ -93,6 +92,17 @@ export async function runTurn(
     }
   };
 
+  // marks what this turn changed, so /undo leaves later edits alone
+  const endCheckpoint = async () => {
+    if (!checkpoint) return;
+    try {
+      const end = await takeSnapshot();
+      session.turnEnds = { ...session.turnEnds, [checkpoint]: end };
+    } catch (error) {
+      checkpointError = `/undo will also undo edits made after it: ${error instanceof Error ? error.message : error}`;
+    }
+  };
+
   const result = await runLoop({
     userMessage: { type: "user", content: text },
     state: session.state,
@@ -111,10 +121,15 @@ export async function runTurn(
       budget,
       depth: 0,
     },
+  }).catch(async (error) => {
+    await endCheckpoint(); // files may have changed before the failure
+    await save();
+    throw error;
   });
 
   session.state = result.state;
   session.updatedAt = Date.now().toString();
+  await endCheckpoint();
   await save();
   return {
     result,

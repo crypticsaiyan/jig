@@ -58,7 +58,7 @@ export function resolvePath(
 }
 
 function isProtected(rel: string): boolean {
-  if (rel === ".git") return true; // a worktree's pointer file
+  if (rel.split(sep).includes(".git")) return true; // also nested repos and a worktree's pointer file
   return PROTECTED.some((p) => rel === p || rel.startsWith(p + sep));
 }
 

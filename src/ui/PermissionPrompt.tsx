@@ -5,6 +5,7 @@ import { MiniMascot, useMascotFits } from "./Mascot";
 import { borderStyle, rowStyle, useTheme } from "./theme";
 import { TranscriptText as Text } from "./TranscriptText";
 import { mouseTarget, parseMouse } from "./mouse";
+import { showHidden } from "./summarize";
 
 export type AskRequest = {
   key: PermKey;
@@ -109,7 +110,7 @@ export function PermissionPrompt({
           </Text>
           <Text>
             <Text bold>{LABELS[request.key.kind]}</Text>
-            {request.key.value}
+            {showHidden(request.key.value)}
           </Text>
         </Box>
       </Box>

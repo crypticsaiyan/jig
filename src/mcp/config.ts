@@ -31,15 +31,28 @@ function readConfig(path: string): Record<string, ServerConfig> {
   return parsed.data.mcpServers;
 }
 
+// the name becomes a folder and a socket file: no slashes or leading dots
+const SAFE_NAME = /^[\w-][\w .-]{0,63}$/;
+
 export function loadServers(
   globalFile: string,
   projectFile: string,
 ): { servers: ServerEntry[]; notes: string[] } {
   const notes: string[] = [];
-  const servers: ServerEntry[] = Object.entries(readConfig(globalFile)).map(
-    ([name, config]) => ({ name, source: "global", config }),
-  );
-  for (const [name, config] of Object.entries(readConfig(projectFile))) {
+  const read = (path: string) =>
+    Object.entries(readConfig(path)).filter(([name]) => {
+      if (SAFE_NAME.test(name)) return true;
+      notes.push(
+        `mcp server ${JSON.stringify(name)} skipped: use letters, numbers, spaces, ".", "_" or "-" in its name (64 at most)`,
+      );
+      return false;
+    });
+  const servers: ServerEntry[] = read(globalFile).map(([name, config]) => ({
+    name,
+    source: "global",
+    config,
+  }));
+  for (const [name, config] of read(projectFile)) {
     if (servers.some((s) => s.name === name)) {
       notes.push(
         `project mcp server "${name}" skipped: a global one has that name`,

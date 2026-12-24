@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { CHECKPOINT } from "../config";
 import { isWithin, realHomes } from "../sandbox/home";
-import { git } from "../util/git";
+import { exceptNestedRepos, git } from "../util/git";
 
 // never snapshotted: dependencies, jig's folder (the session file is added by name),
 // and secrets, so they aren't copied into the cache (the agent can't edit them anyway)
@@ -30,25 +30,22 @@ function shadowDir(root: string): string {
   return join(homedir(), ".cache", "jig", "checkpoints", key.slice(0, 16));
 }
 
-// git on the shadow repo, with the project as its files; user hooks and signing off
+// git on the shadow repo, with the project as its files; signing off
 function shadow(
   root: string,
   args: string[],
-  check = true,
-  signal?: AbortSignal,
+  options: { check?: boolean; signal?: AbortSignal; input?: string } = {},
 ) {
   return git(
     [
       `--git-dir=${shadowDir(root)}`,
       `--work-tree=${root}`,
       "-c",
-      "core.hooksPath=/dev/null",
-      "-c",
       "commit.gpgsign=false",
       ...args,
     ],
     root,
-    { check, ...(signal && { signal }) },
+    options,
   );
 }
 
@@ -75,7 +72,12 @@ async function stageAll(
   sessionFile: string,
   signal?: AbortSignal,
 ) {
-  await shadow(root, ["add", "-A", "--", "."], true, signal);
+  const nested = await exceptNestedRepos((args) => shadow(root, args));
+  await shadow(
+    root,
+    ["add", "-A", "--", ".", ...nested],
+    signal ? { signal } : {},
+  );
   await shadow(root, [
     "rm",
     "-r",
@@ -135,43 +137,64 @@ export async function snapshot(
 }
 
 export type Restored = {
-  files: string[]; // project files that changed
-  session: string | undefined; // the session file's content then; none before the first turn
+  files: string[]; // put back
+  kept: string[]; // left alone: someone else changed them after "from"
 };
 
-// puts the project back as it was, and returns the session as it was
+// takes the changes between two snapshots back to "to", only in files still as "from" left them
 export async function restore(
   root: string,
-  id: string,
+  { from, to }: { from: string; to: string },
   sessionFile: string,
 ): Promise<Restored> {
   await stageAll(root, sessionFile);
-  const { stdout } = await shadow(root, [
-    "diff",
-    "--cached",
-    "--name-only",
-    "--no-renames",
-    "-z",
-    id,
-  ]);
-  const session = relative(root, sessionFile);
-  const files = stdout.split("\0").filter((file) => file && file !== session);
-  // also deletes files that didn't exist at the snapshot; .jig is left alone,
-  // since git would delete the session file and its folder once empty
-  if (files.length) {
-    await shadow(root, [
-      "restore",
-      `--source=${id}`,
-      "--staged",
-      "--worktree",
+  const names = async (...ids: string[]) => {
+    const { stdout } = await shadow(root, [
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      ...ids,
       "--",
       ".",
       ":(exclude).jig",
     ]);
-  }
-  const saved = await shadow(root, ["show", `${id}:${session}`], false);
-  return {
-    files,
-    session: saved.code === 0 ? saved.stdout : undefined,
+    return stdout.split("\0").filter(Boolean);
   };
+  const [changed, editedSince, different] = await Promise.all([
+    names(from, to),
+    names("--cached", from),
+    names("--cached", to),
+  ]);
+  const edited = new Set(editedSince);
+  const notBack = new Set(different);
+  const files = changed.filter((file) => !edited.has(file));
+  const kept = changed.filter((file) => edited.has(file) && notBack.has(file));
+  // also deletes files that didn't exist at "to"
+  if (files.length)
+    await shadow(
+      root,
+      [
+        "--literal-pathspecs",
+        "restore",
+        `--source=${to}`,
+        "--staged",
+        "--worktree",
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+      ],
+      { input: files.join("\0") },
+    );
+  return { files, kept };
+}
+
+// the session file as a snapshot holds it; none before the first turn
+export async function savedSession(
+  root: string,
+  id: string,
+  sessionFile: string,
+): Promise<string | undefined> {
+  const path = relative(root, sessionFile);
+  const saved = await shadow(root, ["show", `${id}:${path}`], { check: false });
+  return saved.code === 0 ? saved.stdout : undefined;
 }

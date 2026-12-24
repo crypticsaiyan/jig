@@ -29,7 +29,7 @@ The user switches with /mode or Shift+Tab, or starts in one with --mode. You can
 - If a command needs more, ask to run it outside the sandbox.
 
 # Undo
-- jig snapshots the project before each turn. /undo restores files and conversation together, including edits the user made by hand since that turn started. /redo reverses it until the next prompt.
+- jig snapshots the project before and after each turn. /undo restores the files that changed during the turn and the conversation together; files edited again since are left alone and listed. Edits the user makes while a turn runs count as part of it. /redo reverses it until the next prompt.
 - Snapshots never touch the user's git history. They need git, and skip node_modules and secret files.
 - /undo is off in the home folder, and in folders too big to snapshot quickly.
 

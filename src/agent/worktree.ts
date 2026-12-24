@@ -5,7 +5,8 @@ import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isSensitive } from "../permission/path";
-import { git } from "../util/git";
+import { gitRedirect } from "../sandbox/links";
+import { exceptNestedRepos, git } from "../util/git";
 
 const MAX_UNTRACKED_BYTES = 1024 * 1024; // videos and dumps would be copied per sub-agent
 
@@ -58,6 +59,11 @@ async function untrackedFiles(top: string): Promise<string[]> {
 async function snapshot(root: string): Promise<string> {
   const rev = async (...args: string[]) =>
     (await git(["rev-parse", ...args], root)).stdout.trim();
+  const redirect = gitRedirect(root);
+  if (redirect)
+    throw new Error(
+      `${redirect} points git at another config; delete it if you didn't create it`,
+    );
   const top = await rev("--show-toplevel");
   const userIndex = await rev("--path-format=absolute", "--git-path", "index");
   const files = await untrackedFiles(top);
@@ -72,7 +78,8 @@ async function snapshot(root: string): Promise<string> {
   };
   try {
     if (existsSync(userIndex)) await copyFile(userIndex, env.GIT_INDEX_FILE);
-    await git(["add", "-u"], top, { env });
+    const nested = await exceptNestedRepos((args) => git(args, top, { env }));
+    await git(["add", "-u", "--", ".", ...nested], top, { env });
     if (files.length)
       await git(["update-index", "--add", "-z", "--stdin"], top, {
         env,
@@ -114,7 +121,11 @@ export function createWorktree(root: string, name: string): Promise<Worktree> {
 
 // the agent's changes as a patch
 export async function collectPatch(wt: Worktree): Promise<string> {
-  await git(["add", "-A", "--", ".", ":(exclude,glob)**/node_modules"], wt.top);
+  const nested = await exceptNestedRepos((args) => git(args, wt.top));
+  await git(
+    ["add", "-A", "--", ".", ":(exclude,glob)**/node_modules", ...nested],
+    wt.top,
+  );
   return (await git(["diff", "--cached", "--binary", wt.base], wt.top)).stdout;
 }
 

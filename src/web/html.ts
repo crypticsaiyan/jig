@@ -27,17 +27,38 @@ function decodeEntities(text: string): string {
   );
 }
 
+// drops comments and elements that are never shown, in one pass: a hostile page with
+// thousands of unclosed tags would make a single regex search to its end each time
+function dropHidden(html: string): string {
+  const open = /<!--|<(script|style|noscript|svg|template)\b/gi;
+  const unclosed = new Set<string>();
+  let kept = "";
+  let from = 0;
+  for (let match = open.exec(html); match; match = open.exec(html)) {
+    const name = match[1]?.toLowerCase() ?? "--";
+    if (unclosed.has(name)) continue;
+    const close = name === "--" ? /-->/g : new RegExp(`</${name}>`, "gi");
+    close.lastIndex = open.lastIndex;
+    if (!close.exec(html)) {
+      unclosed.add(name);
+      continue;
+    }
+    kept += html.slice(from, match.index);
+    from = open.lastIndex = close.lastIndex;
+  }
+  return kept + html.slice(from);
+}
+
 export function htmlToText(html: string): string {
-  const text = html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1>/gi, "") // never shown
-    .replace(/<(br|hr)\b[^>]*>/gi, "\n")
+  // [^<>], not [^>]: each search stops at the next tag
+  const text = dropHidden(html)
+    .replace(/<(br|hr)\b[^<>]*>/gi, "\n")
     .replace(
       /<\/(p|div|li|tr|h[1-6]|pre|section|article|header|footer|table)>/gi,
       "\n",
     )
-    .replace(/<li\b[^>]*>/gi, "- ")
-    .replace(/<[^>]+>/g, "");
+    .replace(/<li\b[^<>]*>/gi, "- ")
+    .replace(/<[^<>]+>/g, "");
   return decodeEntities(text)
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())

@@ -102,6 +102,8 @@ export const SANDBOX = {
     ".docker",
     ".config/gh",
     ".netrc",
+    ".git-credentials",
+    ".config/git/credentials",
     ".npmrc",
     ".cargo/credentials",
     ".cargo/credentials.toml",
@@ -109,7 +111,9 @@ export const SANDBOX = {
   // the rest of home is hidden; these come back read-only so tools work
   visibleHome: [
     ".gitconfig",
-    ".config/git",
+    ".config/git/config", // not the folder: it can hold saved passwords
+    ".config/git/ignore",
+    ".config/git/attributes",
     ".local/bin",
     ".local/lib",
     ".bun",

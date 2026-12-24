@@ -83,21 +83,56 @@ function restore({ path, to, folder }: Link, projectRoot: string): string {
   }
 }
 
+// .git/commondir makes git read hooks and config from another folder. only a worktree's
+// git folder has one, never .git itself
+// looked up by hand: a redirected git could also lie about where the project's top is
+export function gitRedirect(root: string): string | undefined {
+  for (let dir = root; ; dir = dirname(dir)) {
+    if (exists(join(dir, ".git"))) {
+      const path = join(dir, ".git", "commondir");
+      return exists(path) ? path : undefined;
+    }
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+// git files that can't be mounted read-only because they don't exist yet
+function planted(projectRoot: string): string[] {
+  return ["commondir", "config.worktree"]
+    .map((name) => join(projectRoot, ".git", name))
+    .filter(exists);
+}
+
+function setAside(path: string, projectRoot: string): string {
+  const aside = freeName(path);
+  renameSync(path, aside);
+  return `[jig: the command created ${relative(projectRoot, path)}, which can make git run other programs, so it was renamed to ${relative(projectRoot, aside)}]`;
+}
+
 // commands running at once share one snapshot, so none records another's change
-const guards = new Map<string, { links: Link[]; running: number }>();
+const guards = new Map<
+  string,
+  { links: Link[]; gitFiles: string[]; running: number }
+>();
 
 // call before a command; the returned function restores changed links and returns warnings
 export function guardLinks(projectRoot: string): () => string[] {
   const guard = guards.get(projectRoot) ?? {
     links: protectedLinks(projectRoot),
+    gitFiles: planted(projectRoot),
     running: 0,
   };
   guard.running++;
   guards.set(projectRoot, guard);
   return () => {
     if (--guard.running === 0) guards.delete(projectRoot);
-    return guard.links
-      .filter((link) => !isUnchanged(link))
-      .map((link) => restore(link, projectRoot));
+    return [
+      ...guard.links
+        .filter((link) => !isUnchanged(link))
+        .map((link) => restore(link, projectRoot)),
+      ...planted(projectRoot)
+        .filter((path) => !guard.gitFiles.includes(path))
+        .map((path) => setAside(path, projectRoot)),
+    ];
   };
 }

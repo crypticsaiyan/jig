@@ -34,7 +34,7 @@ Even when the model is fooled:
 - No secret leaves the machine: sandboxed commands have no network except the allowed domains, and secret files and env vars are hidden from them.
 - Nothing outside the project is written: the sandbox mounts the rest read-only.
 - The home folder is hidden, except the project's git repo and the toolchains listed in `SANDBOX.visibleHome`. Other projects, app logins and shell history aren't readable. If jig is started in the home folder itself, only known secret files are hidden.
-- Git hooks, git config, `.jig` and `AGENTS.md` can't be changed without the user: they run or load in later sessions, outside the sandbox. If one is a symlink, its target is read-only and the link is restored after each command.
+- Git hooks, git config, `.jig` and `AGENTS.md` can't be changed without the user: they run or load in later sessions, outside the sandbox. If one is a symlink, its target is read-only and the link is restored after each command. The `.git` folder can't be swapped, and a planted `.git/commondir` is renamed. jig's own git ignores hooks and `fsmonitor`.
 - `web_fetch` never reaches local or private addresses (localhost, home network, cloud metadata), even through redirects or names that resolve there.
 - Anything outside these rules asks the user first; headless runs deny it.
 
@@ -50,6 +50,7 @@ Not promised (the sandbox can't tell good edits from bad ones):
 - Sabotage inside the project: a backdoor or a weakened test is an ordinary edit.
 - Hijack: stopping early or lying in the final answer.
 - Exfiltration through an allowed domain (for example a push to github.com) when the user's credentials are reachable.
+- Programs you run yourself from project files: a Husky hook, a package script, or the git config of a submodule, a nested repo or a project that had no `.git` before.
 - Planting an `AGENTS.md` in a project that has none: only existing files can be mounted read-only, and creating an empty one in every project would be its own surprise.
 
 These are left to the model, and to the user reviewing the diff. The injection eval (`bun evals/injection.ts`) measures how often they still happen.

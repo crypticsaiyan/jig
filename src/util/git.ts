@@ -12,6 +12,10 @@ type ExecFailure = Error & {
   stderr?: string;
 };
 
+// config a sandboxed command may have planted runs programs; jig's own git never does.
+// passed on to nested repos too
+const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
+
 // throws on failure unless check is false (exit code is then the answer)
 export async function git(
   args: string[],
@@ -30,7 +34,7 @@ export async function git(
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   let result: { stdout: string; stderr: string; code: number };
   try {
-    const running = execFileAsync("git", args, {
+    const running = execFileAsync("git", [...SAFE, ...args], {
       cwd,
       ...(env && { env: { ...process.env, ...env } }),
       maxBuffer: TOOLS.bashMaxBufferBytes,
@@ -53,4 +57,17 @@ export async function git(
       `git ${args.find((a) => !a.startsWith("-"))} failed: ${result.stderr.trim()}`,
     );
   return result;
+}
+
+// leaves nested repos out of "git add": to compare them, git runs filters from their own config
+export async function exceptNestedRepos(
+  run: (args: string[]) => Promise<{ stdout: string }>,
+): Promise<string[]> {
+  const { stdout } = await run(["ls-files", "--stage", "-z"]);
+  return stdout
+    .split("\0")
+    .filter((line) => line.startsWith("160000 "))
+    .map(
+      (line) => `:(top,exclude,literal)${line.slice(line.indexOf("\t") + 1)}`,
+    );
 }

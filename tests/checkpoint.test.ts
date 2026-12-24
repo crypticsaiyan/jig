@@ -71,7 +71,8 @@ writeFileSync("a.txt", "changed a\\n");
 rmSync("b.txt");
 writeFileSync("c.txt", "new c\\n");
 writeFileSync("node_modules/dep.js", "changed dep\\n");
-console.log(JSON.stringify((await restore(process.cwd(), id, session)).files));
+const end = await snapshot(process.cwd(), session);
+console.log(JSON.stringify((await restore(process.cwd(), { from: end, to: id }, session)).files));
 `,
     );
 
@@ -176,6 +177,55 @@ console.log(JSON.stringify({ chatA: existsSync(sessionPath(a)) }));
 `,
     );
     expect(result).toEqual({ chatA: true });
+  });
+
+  test("undo touches only what the turn changed and nobody edited since", async () => {
+    const { root, home } = await project();
+    const result = await inProject(
+      root,
+      home,
+      `
+import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { redoTurn, undoTurn } from "${SRC}/checkpoint/undo";
+import { runTurn } from "${SRC}/loop/turn";
+import { createSession } from "${SRC}/session/store";
+import { makeCtx, reply, systemPrompt, testConfig } from "${SRC}/../tests/helpers";
+const root = process.cwd();
+const session = createSession("");
+const ctx = makeCtx();
+const turn = (complete) => runTurn("go", session, {
+  complete, systemPrompt, config: testConfig,
+  tools: { specs: [], run: async () => "", parallelGroup: () => undefined },
+  permissions: ctx.permissions, checkpoints: true,
+}, { asker: ctx.asker, signal: ctx.signal, events: {} });
+await turn(async () => {
+  writeFileSync("a.txt", "jig a\\n");
+  writeFileSync("b.txt", "jig b\\n");
+  writeFileSync("made [by] jig.txt", "x");
+  return reply("done");
+});
+writeFileSync("b.txt", "mine\\n");
+writeFileSync("other.txt", "mine");
+const now = () => ["a.txt", "b.txt", "other.txt", "made [by] jig.txt"].map((f) => existsSync(f) ? readFileSync(f, "utf-8").trim() : null);
+const undone = await undoTurn(session, root);
+const afterUndo = now();
+const redone = await redoTurn(undone.session, root);
+const afterRedo = now();
+// a turn that fails half way still knows what it changed
+await turn(async () => { writeFileSync("a.txt", "half"); throw new Error("offline"); }).catch(() => {});
+writeFileSync("other.txt", "mine again");
+await undoTurn(session, root);
+console.log(JSON.stringify({ files: undone.files.sort(), kept: undone.kept, afterUndo, redoKept: redone.kept, afterRedo, afterFailed: now() }));
+`,
+    );
+    expect(result).toEqual({
+      files: ["a.txt", "made [by] jig.txt"],
+      kept: ["b.txt"],
+      afterUndo: ["original a", "mine", "mine", null],
+      redoKept: ["b.txt"],
+      afterRedo: ["jig a", "mine", "mine", "x"],
+      afterFailed: ["jig a", "mine", "mine again", "x"],
+    });
   });
 
   test("undo and redo work with a conversation-only turn in an empty project", async () => {

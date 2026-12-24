@@ -56,6 +56,7 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
     return response;
   };
 
+  const earlier = session.state?.messages.length ?? 0;
   try {
     const { result, budget, saveError } = await runTurn(
       prompt,
@@ -97,7 +98,7 @@ export async function runHeadless(opts: HeadlessOptions): Promise<number> {
     if (json) {
       console.log(
         JSON.stringify({
-          result: lastAssistantText(result.messages) ?? "",
+          result: lastAssistantText(result.messages.slice(earlier)) ?? "",
           stopReason: result.stopReason,
           iterations: result.iterations,
           tokensUsed: result.tokensUsed,

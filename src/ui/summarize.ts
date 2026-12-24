@@ -9,6 +9,18 @@ export type ToolResult = {
   status?: "Denied" | "Cancelled" | "Unfinished" | undefined;
 };
 
+// control, zero-width and direction characters can hide or reorder text on screen
+const HIDDEN =
+  /[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+
+// for approvals: shows such characters as codes, so the user sees all of what runs
+export function showHidden(text: string): string {
+  return text.replace(
+    HIDDEN,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 // short one-line summary of a tool call's JSON arguments, for display
 export function summarizeArgs(raw: string): string {
   try {

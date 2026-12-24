@@ -700,9 +700,13 @@ export function App({
           notices,
         ),
       );
-      const files = result.files.length
-        ? `Restored ${result.files.length} ${result.files.length === 1 ? "file" : "files"}\n${result.files.map((file) => `  ${file}`).join("\n")}`
-        : "No files changed";
+      const list = (title: string, names: string[]) =>
+        `${title} ${names.length} ${names.length === 1 ? "file" : "files"}\n${names.map((name) => `  ${name}`).join("\n")}`;
+      const { files: back, kept } = result;
+      const files = [
+        back.length ? list("Restored", back) : "No files changed",
+        ...(kept.length ? [list("Edited since, so left alone:", kept)] : []),
+      ].join("\n");
       if (command === "/undo") {
         // the undone turn starts right after the restored history
         const from = result.session.state?.messages.length ?? 0;
@@ -944,8 +948,7 @@ export function App({
         },
       );
       if (saveError) push("error", "cant save session: " + saveError);
-      if (checkpointError)
-        push("error", "no undo point for this turn: " + checkpointError);
+      if (checkpointError) push("error", checkpointError);
       addSpent(budget);
 
       flushText(); // final answer

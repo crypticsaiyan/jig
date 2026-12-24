@@ -2,7 +2,13 @@
 // filesystem read-only, project and /tmp writable, home, secrets and env hidden, no network
 
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -184,6 +190,10 @@ export async function sandboxArgs(
   // in a worktree .git is a file; repointing it would make jig's own git run planted config
   const dotGit = join(projectRoot, ".git");
   if (existsSync(dotGit) && !isDirectory(dotGit)) protectedPaths.push(dotGit);
+  // a mount can't be renamed, so .git can't be swapped for one with another config
+  const pinned = lstatSync(dotGit, { throwIfNoEntry: false })?.isDirectory()
+    ? ["--bind", dotGit, dotGit]
+    : [];
 
   const keptEnv = SANDBOX.keepEnv.flatMap((name) => {
     const value = process.env[name];
@@ -198,6 +208,7 @@ export async function sandboxArgs(
     ...hiddenHomes.map((home) => ["--tmpfs", home]),
     ...readable.map((p) => ["--ro-bind", p, p]),
     ["--bind", projectRoot, projectRoot], // project writable
+    pinned,
     ...protectedPaths.map((p) => ["--ro-bind", p, p]),
     ...[...secretsInHome, ...secretsInProject].map(mask),
     // so a write to home fails instead of vanishing with the command

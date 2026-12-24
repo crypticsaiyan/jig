@@ -387,16 +387,16 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
         <section id="undo">
           <h2>Undo and sessions</h2>
           <p>
-            jig takes a snapshot before each turn. <code>/undo</code> puts your
-            project files and the conversation back to that point, and
+            jig takes a snapshot before each turn. <code>/undo</code> puts the
+            files it changed and the conversation back to that point, and
             <code>/redo</code> reverses it. Run <code>/undo</code> again to go
             back further.
           </p>
           <p class="note">
-            <strong>Your own edits count too.</strong>
-            <code>/undo</code> restores the whole project, so changes you made
-            by hand since that turn started are also undone.
-            <code>/redo</code> brings them back, until you send a new prompt.
+            <strong>Your own edits are kept.</strong>
+            <code>/undo</code> only touches files that changed during the turn.
+            If one was edited again afterwards, jig leaves it alone and tells
+            you. Edits you make while a turn is running count as part of it.
           </p>
           <p>
             Snapshots live outside your project and never touch your git
