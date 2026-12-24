@@ -40,14 +40,21 @@ function repo(): string {
   return root;
 }
 
-// child tool: writes a file in the agent's own folder after 100ms
+let expected = 0; // agents in this turn
+let running = 0;
+let peak = 0; // most agents running at once
+
+// child tool: writes a file in the agent's own folder once all agents have started
 const slowWrite: Tool<{ path: z.ZodString; content: z.ZodString }, string> = {
   name: "slow_write",
   description: "write a file slowly",
   parameters: z.object({ path: z.string(), content: z.string() }),
   getPermissionKey: () => undefined,
   execute: async ({ path, content }, ctx) => {
-    await Bun.sleep(100);
+    peak = Math.max(peak, ++running);
+    // gives up after ~3s, so agents run one by one fail the test instead of hanging
+    for (let i = 0; i < 300 && peak < expected; i++) await Bun.sleep(10);
+    running--;
     writeFileSync(join(ctx.permissions.projectRoot, path), content);
     return "ok";
   },
@@ -101,7 +108,8 @@ async function runParent(root: string, prompts: string[]) {
       network: false,
     },
   });
-  const start = performance.now();
+  expected = prompts.length;
+  peak = 0;
   const out = await runLoop({
     userMessage: { type: "user", content: "go" },
     systemPrompt,
@@ -113,7 +121,7 @@ async function runParent(root: string, prompts: string[]) {
   const results = out.messages
     .filter((m) => m.type === "tool")
     .map((m) => JSON.parse(m.content ?? ""));
-  return { ms: performance.now() - start, results };
+  return { results };
 }
 
 const worktreeCount = (root: string) =>
@@ -220,14 +228,14 @@ describe("sub-agents in worktrees", () => {
 
   test("several in one turn run at the same time", async () => {
     const root = repo();
-    const { ms } = await runParent(root, ["a.txt A", "b.txt B", "c.txt C"]);
+    await runParent(root, ["a.txt A", "b.txt B", "c.txt C"]);
     for (const [file, text] of [
       ["a.txt", "A"],
       ["b.txt", "B"],
       ["c.txt", "C"],
     ])
       expect(readFileSync(join(root, file!), "utf-8")).toBe(text!);
-    expect(ms).toBeLessThan(250); // ~100ms together, not ~300ms
+    expect(peak).toBe(3);
   });
 
   test("a clash comes back as a conflict and the worktree is kept", async () => {

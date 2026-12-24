@@ -22,6 +22,8 @@ function callMany(calls: { name: string; args: object }[]): ProviderResponse {
 
 // shared "file" the fake tools read and write
 let state = "empty";
+let running = 0;
+let peak = 0; // most calls running at once
 
 function slowTool(
   name: string,
@@ -35,7 +37,9 @@ function slowTool(
     ...(readOnly && { readOnly: true }),
     getPermissionKey: () => undefined,
     execute: async ({ text }) => {
+      peak = Math.max(peak, ++running);
       await Bun.sleep(100);
+      running--;
       return act(text);
     },
   };
@@ -50,7 +54,7 @@ const write = slowTool("write", false, (text) => {
 
 async function run(calls: { name: string; args: object }[], parallel = true) {
   state = "empty";
-  const start = performance.now();
+  peak = 0;
   const out = await runLoop({
     userMessage: { type: "user", content: "go" },
     systemPrompt,
@@ -59,42 +63,41 @@ async function run(calls: { name: string; args: object }[], parallel = true) {
     ctx: makeCtx(),
     tools: createRegistry([read, write], { parallel }),
   });
-  const ms = performance.now() - start;
   const results = out.messages
     .filter((m) => m.type === "tool")
     .map((m) => JSON.parse(m.content ?? "") as string);
-  return { ms, results };
+  return { results };
 }
 
 describe("parallel tool calls", () => {
   test("read-only calls run at the same time, results in call order", async () => {
-    const { ms, results } = await run([
+    const { results } = await run([
       { name: "read", args: { text: "a" } },
       { name: "read", args: { text: "b" } },
       { name: "read", args: { text: "c" } },
     ]);
     expect(results).toEqual(["a:empty", "b:empty", "c:empty"]);
-    expect(ms).toBeLessThan(250); // ~100ms together, not ~300ms
+    expect(peak).toBe(3);
   });
 
   test("--sequential runs read-only calls one at a time", async () => {
-    const { ms } = await run(
+    await run(
       [
         { name: "read", args: { text: "a" } },
         { name: "read", args: { text: "b" } },
       ],
       false,
     );
-    expect(ms).toBeGreaterThanOrEqual(190);
+    expect(peak).toBe(1);
   });
 
   test("writing calls never overlap", async () => {
-    const { ms } = await run([
+    await run([
       { name: "write", args: { text: "1" } },
       { name: "write", args: { text: "2" } },
       { name: "write", args: { text: "3" } },
     ]);
-    expect(ms).toBeGreaterThanOrEqual(290);
+    expect(peak).toBe(1);
   });
 
   test("a read after a write sees the write", async () => {
