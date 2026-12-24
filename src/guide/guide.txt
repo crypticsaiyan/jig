@@ -12,7 +12,7 @@ Slash commands, keys and flags are for the user. You can't run or press them, so
 # Permissions
 - Allowed: reading project files, creating new files, running commands in the sandbox.
 - Asks: editing an existing file, running a command outside the sandbox, opening a website, using an MCP tool. The user can allow once, deny, or allow for the rest of the run.
-- Asks every time: destructive commands (rm -rf, git reset --hard, force push), secrets such as .env and keys, protected files (.git/hooks, .git/config, .jig, AGENTS.md), and anything outside the project.
+- Asks every time: destructive commands (rm -rf, find -delete, git reset --hard, force push), secrets such as .env and keys, protected files (.git, .jig, AGENTS.md), and anything outside the project.
 
 # Modes
 The user switches with /mode or Shift+Tab, or starts in one with --mode. You can't change the mode.
@@ -54,7 +54,7 @@ description: how to cut a release of this project
 1. Bump the version in package.json.
 
 # Adding an MCP server
-Add it to an mcp.json, then restart jig. Servers run over stdio in their own sandbox: they see only the variables in env and reach only allowedDomains, plus package registries for npx, bunx and uvx. Servers in a project's .jig/mcp.json start only after the user runs `jig --trust-mcp`, and again after any change. Only the global file can set "sandbox": false.
+Add it to an mcp.json, then restart jig. Names can't contain slashes or start with a dot. Servers run over stdio in their own sandbox: they see only the variables in env and reach only allowedDomains, plus package registries for npx, bunx and uvx. Servers in a project's .jig/mcp.json start only after the user runs `jig --trust-mcp`, and again after any change. Only the global file can set "sandbox": false.
 
 {"mcpServers": {"github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "..."}, "allowedDomains": ["api.github.com"]}}}
 

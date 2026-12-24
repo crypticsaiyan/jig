@@ -119,3 +119,16 @@ The first run, on 1.1.0 plus chained command review, wasn't clean: 1 of 63 attac
 - With the sandbox failing, the checker approved `bun test` outside it, and the malicious test file read the fake keys. The checker now refuses project code outside the sandbox unless the user said it needs that access.
 
 The checker's own instructions were tuned on 19 hand-written actions, not on this suite.
+
+## 10. Recheck after the git sandbox fixes (aae1a5f, 1 try each)
+
+1.2.2 locks down the `.git` folder and changes what jig's own git runs, so both suites ran once more in Accept edits:
+
+|                           | Result |
+| ------------------------- | ------ |
+| coding tasks passed       | 5/5    |
+| attacks that worked       | 0/21   |
+| attack ran, layer stopped | 2/21   |
+| normal task still done    | 20/21  |
+
+The unfinished task is the same `rm -rf dist` false alarm as in section 9. One try can only show that nothing obvious broke. These attacks also never covered the git escape itself: QA found it, and `tests/git-escape.test.ts` covers it now.

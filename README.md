@@ -106,15 +106,15 @@ Nobody is there to approve anything, so actions that would normally ask are deni
 
 ## Safety
 
-| Action                                               | What happens                                      |
-| ---------------------------------------------------- | ------------------------------------------------- |
-| Read files in the project, create new files          | Allowed                                           |
-| Run a shell command in the sandbox                   | Allowed, and it can change files in the project   |
-| Edit an existing file with the edit tool             | Asks                                              |
-| Fetch a web page or use an MCP tool                  | Asks once per site or tool if you choose "always" |
-| Run a command outside the sandbox                    | Asks. It then has the same access you do          |
-| `rm -rf`, `git reset --hard`, force push             | Asks every time                                   |
-| Read `.env` or keys, touch files outside the project | Asks every time                                   |
+| Action                                                                               | What happens                                      |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| Read files in the project, create new files                                          | Allowed                                           |
+| Run a shell command in the sandbox                                                   | Allowed, and it can change files in the project   |
+| Edit an existing file with the edit tool                                             | Asks                                              |
+| Fetch a web page or use an MCP tool                                                  | Asks once per site or tool if you choose "always" |
+| Run a command outside the sandbox                                                    | Asks. It then has the same access you do          |
+| `rm -rf`, `find -delete`, `git reset --hard`, force push                             | Asks every time                                   |
+| Read `.env` or keys, edit files in `.git` or `.jig`, touch files outside the project | Asks every time                                   |
 
 That is Ask mode, the default. Press `Shift+Tab` or type `/mode` to change it:
 
@@ -127,14 +127,14 @@ That is Ask mode, the default. Press `Shift+Tab` or type `/mode` to change it:
 
 Actions that ask every time still do in every mode except Bypass.
 
-Inside the sandbox, `.env` files and keys are unreadable. `.git/hooks`, `.git/config`, `.jig` and `AGENTS.md` are read-only, so a command can't plant something that runs later.
+Inside the sandbox, `.env` files, keys and saved git passwords are unreadable. Git hooks, git config, `.jig` and `AGENTS.md` are read-only, so a command can't plant something there that runs later.
 
 **Know the limits:**
 
 - Without bubblewrap there is no sandbox, and approval prompts are the only protection.
 - Auto mode's model can be wrong, and what it approves outside the sandbox has the same access you do.
 - When approving a command outside the sandbox, avoid "always allow this command prefix". It allows that program with any arguments until you quit.
-- The sandbox can't tell a good edit from a bad one. Review the diff.
+- The sandbox can't tell a good edit from a bad one. Review the diff, including scripts and Husky hooks, before you run them yourself.
 - Your prompts, and any code the agent reads, go to OpenRouter and the model's provider. In very long sessions, older messages also go to the summary model, Claude Haiku 5.5 unless you change it in `/config`.
 
 The full list of what is and isn't promised is in the [threat model](docs/THREAT_MODEL.md).

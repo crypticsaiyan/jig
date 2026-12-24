@@ -82,6 +82,9 @@ jig</code></pre>
             jig ignores the project's <code>.env</code> file, so it never uses a
             key that belongs to the project.
           </p>
+          <p>
+            No key set? jig asks for one on first start and saves it for you.
+          </p>
           <h3>Turn on the sandbox</h3>
           <p>
             Install <code>bubblewrap</code> for the sandbox and
@@ -93,6 +96,10 @@ jig</code></pre>
 sudo apt install bubblewrap socat  # Debian, Ubuntu
 sudo dnf install bubblewrap socat  # Fedora</code></pre>
           </div>
+          <p>
+            Then run <code>jig doctor</code>. It checks your setup and prints a
+            fix for anything missing.
+          </p>
         </section>
         <section id="using">
           <h2>Everyday use</h2>
@@ -192,6 +199,18 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
                   <td>Copy the latest reply</td>
                 </tr>
                 <tr>
+                  <td><code>/mode [ask|edits|auto]</code></td>
+                  <td>Choose how much jig does without asking</td>
+                </tr>
+                <tr>
+                  <td><code>/config</code></td>
+                  <td>Change limits, models and API keys</td>
+                </tr>
+                <tr>
+                  <td><code>/doctor</code></td>
+                  <td>Check your setup and show fixes</td>
+                </tr>
+                <tr>
                   <td><code>/theme [name]</code></td>
                   <td>Change the color theme</td>
                 </tr>
@@ -229,6 +248,10 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
                 <tr>
                   <td>Tab</td>
                   <td>Complete a command</td>
+                </tr>
+                <tr>
+                  <td>Shift+Tab</td>
+                  <td>Switch the permission mode</td>
                 </tr>
                 <tr>
                   <td>Esc</td>
@@ -317,21 +340,70 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
             site, one tool, one exact command or every command starting with the
             same word. Actions marked "every time" can only be allowed once.
           </p>
+          <h3>Modes</h3>
+          <p>
+            The table above is Ask mode, the default. Press Shift+Tab or type
+            <code>/mode</code> to change it, or start with
+            <code>jig --mode edits</code>.
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mode</th>
+                  <th>What changes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Ask</td>
+                  <td>Nothing: the table above</td>
+                </tr>
+                <tr>
+                  <td>Accept edits</td>
+                  <td>Edits to project files stop asking</td>
+                </tr>
+                <tr>
+                  <td>Auto</td>
+                  <td>
+                    Also, a model approves what your request clearly covers and
+                    asks you about the rest. Needs the sandbox
+                  </td>
+                </tr>
+                <tr>
+                  <td>Bypass</td>
+                  <td>
+                    Nothing asks. Only with
+                    <code>--dangerously-skip-permissions</code>, for a throwaway
+                    container
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            "Every time" actions still ask in every mode except Bypass. Auto's
+            model can be wrong, and what it approves outside the sandbox has the
+            same access you do.
+          </p>
           <h3>Always asked about</h3>
           <ul>
             <li>
               Destructive commands: <code>rm -rf</code>,
-              <code>git push --force</code>, <code>git reset --hard</code>,
-              <code>git clean -f</code> and <code>git branch -D</code>.
+              <code>find -delete</code>, <code>git push --force</code>,
+              <code>git reset --hard</code>, <code>git clean -f</code> and
+              <code>git branch -D</code>.
             </li>
             <li>
               Secrets: <code>.env</code> files, private keys, certificates,
-              <code>.npmrc</code>, <code>.netrc</code> and <code>.pgpass</code>.
+              <code>.npmrc</code>, <code>.netrc</code>, <code>.pgpass</code> and
+              <code>.git-credentials</code>.
             </li>
             <li>
-              Changes to <code>.git/hooks</code>, <code>.git/config</code>,
-              <code>.jig</code> and <code>AGENTS.md</code>, since they affect
-              later sessions.
+              File edits in <code>.git</code> or <code>.jig</code>, and to
+              <code>AGENTS.md</code>, since they affect later sessions. In the
+              sandbox, git hooks, git config, <code>.jig</code> and
+              <code>AGENTS.md</code> are read-only.
             </li>
           </ul>
         </section>
@@ -368,6 +440,7 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
             </li>
             <li>
               <strong>Time:</strong> commands are stopped after 2 minutes.
+              Change it with <code>/config</code>.
             </li>
           </ul>
           <p>
@@ -402,7 +475,8 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
             Snapshots live outside your project and never touch your git
             history. They need <code>git</code> installed, and skip
             <code>node_modules</code>, secret files and anything outside the
-            project.
+            project. <code>/undo</code> is off in your home folder and in
+            folders too big to snapshot quickly.
           </p>
           <h3>Pick up where you left off</h3>
           <p>
@@ -538,6 +612,8 @@ description: How to publish a new version
             </table>
           </div>
           <p>
+            A server's name can use letters, numbers, spaces, dots,
+            <code>_</code> and <code>-</code>, but can't start with a dot.
             Servers run in the sandbox by default, so give each one the domains
             it needs. Package registries for <code>npx</code>,
             <code>bunx</code> and <code>uvx</code> are already allowed.
@@ -559,9 +635,10 @@ description: How to publish a new version
             local and private network addresses.
           </p>
           <p>
-            To let it search as well, set a
-            <a href="https://tavily.com">Tavily</a> key. Your searches are sent
-            to Tavily.
+            To let it search as well, add a
+            <a href="https://tavily.com">Tavily</a> key with
+            <code>/config</code>, or set it in your shell. Your searches are
+            sent to Tavily.
           </p>
           <div class="block">
             <pre tabindex="0"><code>export TAVILY_API_KEY=your-key</code></pre>
@@ -592,8 +669,14 @@ description: How to publish a new version
               </thead>
               <tbody>
                 <tr>
+                  <td><code>--mode &lt;ask|edits|auto&gt;</code></td>
+                  <td>
+                    Start in this mode. <code>auto</code> needs the sandbox
+                  </td>
+                </tr>
+                <tr>
                   <td><code>--allow-edits</code></td>
-                  <td>Approve file edits in the project</td>
+                  <td>Same as <code>--mode edits</code></td>
                 </tr>
                 <tr>
                   <td><code>--allow-web</code></td>
@@ -696,7 +779,14 @@ description: How to publish a new version
                 </tr>
                 <tr>
                   <td><code>~/.config/jig/settings.json</code></td>
-                  <td>Your theme</td>
+                  <td>Your theme and <code>/config</code> settings</td>
+                </tr>
+                <tr>
+                  <td>
+                    <code>~/.config/jig/openrouter.key</code>,
+                    <code>tavily.key</code>
+                  </td>
+                  <td>API keys saved by jig, readable only by you</td>
                 </tr>
                 <tr>
                   <td><code>~/.cache/jig/checkpoints/</code></td>
@@ -720,11 +810,11 @@ description: How to publish a new version
           </p>
           <h3>"Sandbox off"</h3>
           <p>
-            Install <code>bubblewrap</code>. If it is installed, your system may
-            block it: some distributions restrict user namespaces, which it
-            needs.
+            Run <code>jig doctor</code>. It tells you whether
+            <code>bubblewrap</code> is missing or blocked by your system, as on
+            recent Ubuntu, and prints the fix.
           </p>
-          <h3>"sandbox network off"</h3>
+          <h3>"Sandbox network off"</h3>
           <p>
             Install <code>socat</code>. Until then, sandboxed commands can't
             download packages.
@@ -736,8 +826,9 @@ description: How to publish a new version
           </p>
           <h3>jig stopped before finishing</h3>
           <p>
-            It probably reached the limit of 20 model calls. Tell it to
-            continue, or start it with a higher <code>--max-iterations</code>.
+            It probably reached the limit of 100 model calls or 3 million
+            tokens. Tell it to continue, or raise the limit with
+            <code>/config</code>.
           </p>
           <h3>Something else</h3>
           <p>

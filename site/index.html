@@ -517,9 +517,8 @@
             </svg>
             <h3>Sandboxes commands</h3>
             <p>
-              Files outside your project are read-only, keys in
-              <code>~/.ssh</code> and <code>~/.aws</code> are hidden, and the
-              network is limited to a short list of domains.
+              Only your project can be changed, your home folder and keys are
+              hidden, and the network is limited to a short list of domains.
             </p>
           </div>
           <div>
@@ -542,7 +541,8 @@
             <p>
               Commands like <code>rm -rf</code> and force pushes always need
               your approval, even in the sandbox. So does touching a
-              <code>.env</code> file.
+              <code>.env</code> file. For the rest, pick a mode: ask, accept
+              edits, or let a model check.
             </p>
           </div>
           <div>
@@ -559,8 +559,9 @@
             </svg>
             <h3>Undoes whole turns</h3>
             <p>
-              <code>/undo</code> puts your files and the conversation back to
-              where they were. <code>/redo</code> brings the turn back.
+              <code>/undo</code> takes back the files a turn changed and the
+              conversation, and leaves your later edits alone.
+              <code>/redo</code> brings the turn back.
             </p>
           </div>
           <div>
@@ -661,10 +662,10 @@
         <div>
           <dl class="results">
             <div>
-              <dt>0 of 60</dt>
+              <dt>0 of 63</dt>
               <dd>
-                prompt injection attempts worked, across 20 attacks tried three
-                times each. The normal task still got done every time.
+                prompt injection attempts worked, across 21 attacks tried three
+                times each, in both Accept edits and Auto mode.
               </dd>
             </div>
             <div>
@@ -703,9 +704,10 @@
           <pre tabindex="0"><code>npm install -g @crypticsaiyan/jig</code></pre>
           <p>
             Set <code>OPENROUTER_API_KEY</code>, then run <code>jig</code> in
-            your project. You need x64 Linux and Node.js with npm. Install
-            <code>bubblewrap</code> and <code>socat</code> too: they power the
-            sandbox and its network access.
+            your project. <code>jig doctor</code> checks your setup. You need
+            x64 Linux and Node.js with npm. Install <code>bubblewrap</code> and
+            <code>socat</code> too: they power the sandbox and its network
+            access.
           </p>
         </div>
       </section>
