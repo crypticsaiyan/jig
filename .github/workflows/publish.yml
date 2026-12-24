@@ -1,0 +1,27 @@
+name: publish
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  id-token: write # lets npm verify this workflow
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      # without these, the sandbox tests are skipped
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap socat
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: bun install --frozen-lockfile
+      - run: npm publish
