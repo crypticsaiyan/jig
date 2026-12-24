@@ -10,6 +10,9 @@ body {
   color: var(--text);
   font: 500 16px/1.75 var(--mono);
 }
+a:hover {
+  text-decoration: none;
+}
 header {
   display: flex;
   flex-wrap: wrap;

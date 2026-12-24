@@ -168,7 +168,7 @@ for (const perch of document.querySelectorAll("[data-jay]")) {
   greet();
 }
 
-// Jay flies to the computer as the page scrolls
+// Jay flies to the computer as the page scrolls, and dragging Jay scrolls the page
 {
   const BLOCK = 3; // screen pixels per art pixel
   const metal = { m: "muted", b: "border", g: "background", a: "accent" };
@@ -207,11 +207,15 @@ for (const perch of document.querySelectorAll("[data-jay]")) {
   let last = 0;
   let frame = 0;
   let pose;
+  let grab; // where on Jay the drag started, undefined when not dragging
+  let left = false;
   const show = (next) => {
     if (next === pose) return;
     pose = next;
     flyer.innerHTML = jay[pose];
   };
+
+  const reach = () => track.clientWidth - 98; // lands beside the computer
 
   function step(now) {
     const elapsed = Math.min(50, now - last);
@@ -219,23 +223,26 @@ for (const perch of document.querySelectorAll("[data-jay]")) {
     const length = root.scrollHeight - innerHeight;
     const progress =
       length > 0 ? Math.min(1, Math.max(0, scrollY / length)) : 0;
-    const goal = progress * (track.clientWidth - 98); // lands beside the computer
+    const goal = progress * reach();
     const gap = goal - x;
     const move = Math.max(
       Math.abs(gap) * (1 - Math.exp(-elapsed / 160)),
       elapsed * 0.04,
     );
-    const landed = calm.matches || Math.abs(gap) <= move;
-    x = landed ? goal : x + Math.sign(gap) * move;
+    const dragging = grab !== undefined;
+    const there = calm.matches || dragging || Math.abs(gap) <= move;
+    const landed = there && (calm.matches || !dragging);
+    if (gap) left = gap < 0;
+    x = there ? goal : x + Math.sign(gap) * move;
     const home = landed && progress > 0.99;
 
     const at = Math.round(x / BLOCK) * BLOCK; // moves in whole art pixels
     const flap = !landed && Math.floor(now / 110) % 2 === 1;
     const lift = landed ? 0 : flap ? 4 * BLOCK : 2 * BLOCK;
     show(home ? "happy" : flap ? "wingUp" : "idle");
-    flyer.style.transform = `translate(${at}px, ${-lift}px)${!landed && gap < 0 ? " scaleX(-1)" : ""}`;
+    flyer.style.transform = `translate(${at}px, ${-lift}px)${!landed && left ? " scaleX(-1)" : ""}`;
     trail.style.width = `${at + 21}px`;
-    walk.classList.toggle("shown", scrollY > 40);
+    walk.classList.toggle("shown", dragging || scrollY > 40);
     walk.classList.toggle("home", home);
     frame = landed ? 0 : requestAnimationFrame(step);
   }
@@ -247,6 +254,24 @@ for (const perch of document.querySelectorAll("[data-jay]")) {
   addEventListener("scroll", wake, { passive: true });
   addEventListener("resize", wake);
   wake();
+
+  flyer.onpointerdown = (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault(); // no text selection
+    flyer.setPointerCapture(event.pointerId);
+    grab = event.clientX - x;
+    wake();
+  };
+  flyer.onpointermove = (event) => {
+    if (grab === undefined) return;
+    const progress = Math.min(1, Math.max(0, (event.clientX - grab) / reach()));
+    const top = progress * (root.scrollHeight - innerHeight);
+    scrollTo({ top, behavior: "instant" });
+  };
+  flyer.onlostpointercapture = () => {
+    grab = undefined;
+    wake();
+  };
 }
 
 // docs: mark the section being read in the sidebar

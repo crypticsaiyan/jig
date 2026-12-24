@@ -306,6 +306,7 @@
         font: inherit;
       }
       footer {
+        justify-content: center;
         border-top: 1px solid var(--border);
         color: var(--muted);
       }
@@ -432,7 +433,7 @@
               <div>
                 <span class="where">~/code/ledger</span> claude-haiku-5.5
               </div>
-              <div>$0.0011 · cache 68%</div>
+              <div>ctx 1% (8.2k/1M) · $0.0011 · cache 68%</div>
             </div>
           </div>
           <div class="themes" role="group" aria-label="Theme" hidden></div>
@@ -676,15 +677,16 @@
               </dd>
             </div>
             <div>
-              <dt>51%</dt>
+              <dt>About half</dt>
               <dd>
-                lower cost with prompt caching on, over the same 10
+                the cost per token with prompt caching on, over the same 10
                 Terminal-Bench tasks.
               </dd>
             </div>
           </dl>
           <p class="note">
-            jig's own tests, run with Claude Haiku 5.5. See the
+            jig's own tests, run with Claude Haiku 5.5. All but prompt injection
+            were measured before 1.0. See the
             <a
               href="https://github.com/crypticsaiyan/jig/blob/main/docs/BENCHMARKS.md"
               >full results</a
@@ -715,10 +717,6 @@
 
     <footer>
       <span>MIT licensed</span>
-      <nav>
-        <a href="docs/">Docs</a><a href="https://blog.crypticsaiyan.me">Blog</a
-        ><a href="https://github.com/crypticsaiyan/jig">GitHub</a>
-      </nav>
     </footer>
 
     <script src="site.js"></script>

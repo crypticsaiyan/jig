@@ -132,6 +132,21 @@ body {
 }
 .flyer {
   width: 42px;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.flyer:active {
+  cursor: grabbing;
+}
+/* a bigger area to grab */
+.flyer::before {
+  position: absolute;
+  inset: -8px;
+  content: "";
+}
+.flyer svg {
+  pointer-events: none;
 }
 .computer {
   right: 0;

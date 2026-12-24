@@ -15,7 +15,7 @@
 
 jig reads your code, edits it, runs commands and checks its own work, using any OpenRouter model that supports tool calling. Commands run in a sandbox that can't see your secrets or the rest of your home folder.
 
-There is no agent framework underneath. The loop, tools, permissions, sandbox and context management are all in this repo.
+There is no agent framework underneath. The loop, tools, permissions, sandbox and context management are all in this repo. I built it to learn how coding agents work, and I maintain it in my spare time.
 
 ## Features
 
