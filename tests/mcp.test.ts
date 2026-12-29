@@ -7,9 +7,8 @@ import { connect, type McpClient } from "../src/mcp/client";
 import { isTrusted, loadServers, trust } from "../src/mcp/config";
 import { killAll, startServer, type Started } from "../src/mcp/start";
 import { mcpTool, toolName } from "../src/mcp/tools";
-import { sandboxAvailable } from "../src/sandbox/bwrap";
 import { createRegistry } from "../src/tool";
-import { makeCtx } from "./helpers";
+import { makeCtx, sandboxReady } from "./helpers";
 
 const FIXTURE = join(import.meta.dir, "fixtures/mcp-server.ts");
 const clients: McpClient[] = [];
@@ -146,9 +145,9 @@ describe("mcp tools", () => {
   });
 });
 
-const sandboxReady = await sandboxAvailable();
+const available = await sandboxReady();
 
-describe.skipIf(!sandboxReady)("mcp server in the sandbox", () => {
+describe.skipIf(!available)("mcp server in the sandbox", () => {
   const root = mkdtempSync(join(tmpdir(), "jig-mcproot-"));
   const entry = (sandbox: boolean) => ({
     name: "fixture",
@@ -171,7 +170,7 @@ describe.skipIf(!sandboxReady)("mcp server in the sandbox", () => {
   test("sees only its own env, writes only inside the project", async () => {
     const s = await startServer(entry(true), root, {
       sandbox: true,
-      socat: false,
+      network: false,
     });
     started.push(s);
     const env = (await tool(s, "env").execute({}, ctx)) as { result: string };
@@ -191,7 +190,7 @@ describe.skipIf(!sandboxReady)("mcp server in the sandbox", () => {
   test("a global server with sandbox: false runs normally", async () => {
     const s = await startServer(entry(false), root, {
       sandbox: true,
-      socat: false,
+      network: false,
     });
     started.push(s);
     const env = (await tool(s, "env").execute({}, ctx)) as { result: string };

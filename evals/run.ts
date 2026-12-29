@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIG } from "../src/config";
-import { sandboxAvailable } from "../src/sandbox/bwrap";
+import { sandboxAvailable } from "../src/sandbox";
 import { formatReport, summarize, type RunResult } from "./report";
 import { loadTasks, type Task } from "./tasks";
 

@@ -20,8 +20,7 @@ import { runHeadless } from "./headless";
 import { findMode, modeProblem } from "./permission/mode";
 import { createReviewer } from "./permission/review";
 import type { Mode, PermSession } from "./permission/types";
-import { sandboxProblem, socatAvailable } from "./sandbox/bwrap";
-import { startProxy } from "./sandbox/proxy";
+import { IS_MAC, networkAvailable, openProxy, sandboxProblem } from "./sandbox";
 import { isTrusted, loadServers, trust, trustedFile } from "./mcp/config";
 import { killAll, startServer, type Started } from "./mcp/start";
 
@@ -110,7 +109,7 @@ if (problem) {
       ? "every command asks first and runs without protection"
       : "commands are denied unless a flag approves them, and run without protection";
   notice(
-    `Sandbox off: bubblewrap ${cause}, so ${effect}. ${doctorHint} shows the fix.`,
+    `Sandbox off: ${IS_MAC ? "sandbox-exec" : "bubblewrap"} ${cause}, so ${effect}. ${doctorHint} shows the fix.`,
   );
 }
 
@@ -119,19 +118,20 @@ const blockedHosts: string[] = []; // refused by the proxy, reported by headless
 // sandboxed commands reach allowed domains through the proxy
 async function startNetwork(): Promise<boolean> {
   if (!sandbox) return false;
-  if (!(await socatAvailable())) {
+  if (!(await networkAvailable())) {
     notice(
       `Sandbox network off: socat isn't installed, so commands have no internet. ${doctorHint} shows the fix.`,
     );
     return false;
   }
   try {
-    const stopProxy = await startProxy(
+    const { options, stop } = await openProxy(
       SANDBOX.proxySocket,
       SANDBOX.allowedDomains,
       (host) => blockedHosts.push(host),
     );
-    process.on("exit", stopProxy);
+    if (options.proxyPort) SANDBOX.proxyPort = options.proxyPort;
+    process.on("exit", stop);
     return true;
   } catch (error) {
     notice(`Sandbox network off: proxy failed to start: ${error}`);
@@ -167,7 +167,7 @@ async function startMcp(): Promise<Started[]> {
   const { servers, notes } = loadServers(PATHS.globalMcp, PATHS.projectMcp);
   const trustFile = trustedFile(PATHS.globalConfigDir);
   if (argv.includes("--trust-mcp")) trust(trustFile, process.cwd(), servers);
-  const canSandbox = { sandbox, socat: await socatAvailable() };
+  const canSandbox = { sandbox, network: await networkAvailable() };
   const started = await Promise.all(
     servers.map(async (server) => {
       if (!isTrusted(trustFile, process.cwd(), server)) {

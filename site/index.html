@@ -6,7 +6,7 @@
     <title>jig: a coding agent for your terminal</title>
     <meta
       name="description"
-      content="jig is an open source coding agent for the Linux terminal, written from scratch in TypeScript. It sandboxes commands, asks before risky ones, and can undo any turn."
+      content="jig is an open source coding agent for the Linux and macOS terminal, written from scratch in TypeScript. It sandboxes commands, asks before risky ones, and can undo any turn."
     />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -707,9 +707,10 @@
           <p>
             Set <code>OPENROUTER_API_KEY</code>, then run <code>jig</code> in
             your project. <code>jig doctor</code> checks your setup. You need
-            x64 Linux and Node.js with npm. Install <code>bubblewrap</code> and
-            <code>socat</code> too: they power the sandbox and its network
-            access.
+            Node.js with npm, and x64 Linux or a Mac with Apple Silicon. On
+            Linux, install <code>bubblewrap</code> and <code>socat</code> too:
+            they power the sandbox and its network access. On macOS the sandbox
+            is built in.
           </p>
         </div>
       </section>

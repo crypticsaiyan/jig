@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { styleText } from "node:util";
 import { isGitRepo } from "./agent/worktree";
 import { PATHS } from "./config";
-import { sandboxProblem, socatAvailable } from "./sandbox/bwrap";
+import { IS_MAC, networkAvailable, sandboxProblem } from "./sandbox";
 import { diagnose } from "./sandbox/diagnose";
 
 export type Check = {
@@ -21,6 +21,7 @@ const INSTALLERS: [string, string][] = [
   ["apt", "sudo apt install"],
   ["dnf", "sudo dnf install"],
   ["zypper", "sudo zypper install"],
+  ["brew", "brew install"],
 ];
 
 function install(pkg: string): string {
@@ -67,10 +68,17 @@ export async function checkApiKey(
 }
 
 async function checkSandbox(root: string): Promise<Check> {
-  const name = "bubblewrap";
+  const name = IS_MAC ? "sandbox-exec" : "bubblewrap";
   const problem = await sandboxProblem(root);
   if (!problem) return { name, status: "ok", detail: "sandbox works" };
   const effect = "sandbox off, so every command asks first";
+  if (IS_MAC)
+    return {
+      name,
+      status: "warn",
+      detail: `blocked: ${effect}\n${problem.message}`,
+      fix: "start jig from a normal terminal, not inside another sandbox",
+    };
   if (problem.missing)
     return {
       name,
@@ -93,7 +101,7 @@ async function checkSandbox(root: string): Promise<Check> {
 
 async function checkSocat(): Promise<Check> {
   const name = "socat";
-  if (await socatAvailable())
+  if (await networkAvailable())
     return { name, status: "ok", detail: "installed" };
   return {
     name,
@@ -113,7 +121,7 @@ async function checkGit(root: string): Promise<Check> {
       name,
       status: "warn",
       detail: "not installed: no /undo or parallel sub-agents",
-      fix: install("git"),
+      fix: IS_MAC ? "xcode-select --install" : install("git"),
     };
   if (!(await isGitRepo(root)))
     return {
@@ -159,7 +167,7 @@ export async function doctorReport(
   const checks = await Promise.all([
     checkApiKey(process.env.OPENROUTER_API_KEY),
     checkSandbox(root),
-    checkSocat(),
+    ...(IS_MAC ? [] : [checkSocat()]),
     checkGit(root),
     checkSearch(process.env.TAVILY_API_KEY),
   ]);

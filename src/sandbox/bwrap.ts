@@ -1,28 +1,12 @@
 // bubblewrap argv for running one bash command in a sandbox:
 // filesystem read-only, project and /tmp writable, home, secrets and env hidden, no network
 
-import { execFile, execFileSync } from "node:child_process";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  statSync,
-} from "node:fs";
-import { readdir } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
 import { SANDBOX } from "../config";
-import {
-  isWithin,
-  namedPaths,
-  realHomes,
-  repoAround,
-  toolchains,
-} from "./home";
-import { mountTarget } from "./links";
-import { isSensitive } from "../permission/path";
-import { PROTECTED } from "../permission/policy";
+import { isWithin } from "./home";
+import { sandboxPlan, type SandboxOptions, type SandboxProblem } from "./plan";
 
 // hide a path
 function mask(path: string): string[] {
@@ -62,143 +46,24 @@ function networkFlags(proxySocket: string): string[][] {
   ];
 }
 
-// home from the user database
-function realHome(): string | undefined {
-  try {
-    const uid = String(process.getuid?.());
-    const entry = execFileSync("getent", ["passwd", uid], {
-      encoding: "utf-8",
-    });
-    return entry.split(":")[5] || undefined;
-  } catch {
-    return undefined;
-  }
-}
-const REAL_HOME = realHome();
-
-// big, and never hold the project's own secrets
-const SKIP_DIRS = new Set([
-  "node_modules",
-  ".git",
-  ".venv",
-  "venv",
-  "__pycache__",
-  "target",
-  "dist",
-  "build",
-  ".next",
-  ".cache",
-]);
-
-// bwrap can't mount over a symlink, so hide what it points to; dangling ones hide nothing
-function realPaths(paths: string[]): string[] {
-  return [...new Set(paths.filter(existsSync).map((p) => realpathSync(p)))];
-}
-
-const PARALLEL_READS = 64;
-
-async function listFolder(dir: string) {
-  try {
-    return await readdir(dir, { withFileTypes: true });
-  } catch (error) {
-    // skipping a folder jig could read later would leave its secrets visible
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === "EMFILE" || code === "ENFILE") throw error;
-    return []; // unreadable folder
-  }
-}
-
-// secret files at any depth (packages/api/.env too); symlinked folders aren't followed
-async function findSecrets(dirs: string[]): Promise<string[]> {
-  const found: string[] = [];
-  const waiting = [...dirs];
-  while (waiting.length > 0) {
-    const batch = waiting.splice(-PARALLEL_READS);
-    const listed = await Promise.all(batch.map(listFolder));
-    listed.forEach((entries, i) => {
-      for (const entry of entries) {
-        if (entry.isDirectory()) {
-          if (!SKIP_DIRS.has(entry.name))
-            waiting.push(join(batch[i]!, entry.name));
-        } else if (isSensitive(entry.name))
-          found.push(join(batch[i]!, entry.name)); // join only matches: it's slow
-      }
-    });
-  }
-  return found;
-}
-
-function isDirectory(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
-}
-
-// only existing paths mount read-only, so make missing protected folders first
-const PROTECTED_DIRS = [".jig", ".git/hooks"];
-function makeProtectedDirs(projectRoot: string) {
-  for (const dir of PROTECTED_DIRS.map((d) => join(projectRoot, d)))
-    if (!existsSync(dir) && isDirectory(dirname(dir))) mkdirSync(dir);
-}
-
-export type SandboxOptions = {
-  proxySocket?: string; // a proxy with its own allowed domains (MCP servers)
-  env?: Record<string, string>; // added after the env is cleared
-  cacheDir?: string; // kept between runs, mounted at /tmp/cache
-  mappedFrom?: string | undefined; // sub-agent: the user's folder, mounted read-only
-  readable?: string[]; // paths an MCP server's own command names
-};
-
 export async function sandboxArgs(
   command: string,
   projectRoot: string,
   network = false,
   options: SandboxOptions = {},
 ): Promise<string[]> {
-  // $HOME and the real home differ if HOME was changed
-  const homes = realHomes([homedir(), REAL_HOME ?? homedir()]);
-  const secretsInHome = realPaths(
-    homes.flatMap((home) => SANDBOX.maskedHome.map((p) => join(home, p))),
-  );
-
-  const folders = options.mappedFrom
-    ? [projectRoot, options.mappedFrom]
-    : [projectRoot];
-  const repos = folders.map((dir) => repoAround(dir, homes));
-  const named = namedPaths(options.readable ?? [], homes);
-  const readable = [
-    ...toolchains(homes),
-    ...named,
-    ...repos.flatMap(({ top, gitDir }) => [top, gitDir]),
-    options.mappedFrom,
-  ].filter((p) => p !== undefined);
-  // a home inside the project (jig started in ~ or above) can't be hidden
-  // outer first: mounting over a home hidden earlier would break its remount below
-  const hiddenHomes = homes
-    .filter((home) => !isWithin(projectRoot, home))
-    .sort((a, b) => a.length - b.length);
-
-  const searched = [...folders.map((dir, i) => repos[i]?.top ?? dir), ...named];
-  const namedOnPurpose = realPaths(options.readable ?? []);
-  const secretsInProject = realPaths(await findSecrets(searched)).filter(
-    (p) => !namedOnPurpose.includes(p),
-  );
-
-  makeProtectedDirs(projectRoot);
-  const protectedPaths = PROTECTED.map((p) => join(projectRoot, p))
-    .filter((p) => existsSync(p))
-    .map((p) => mountTarget(p, projectRoot))
-    .filter((p) => p !== undefined);
-  // in a worktree .git is a file; repointing it would make jig's own git run planted config
-  const dotGit = join(projectRoot, ".git");
-  if (existsSync(dotGit) && !isDirectory(dotGit)) protectedPaths.push(dotGit);
+  const {
+    hiddenHomes,
+    readable,
+    secretsInHome,
+    secretsInProject,
+    protectedPaths,
+    gitFolder,
+    env,
+  } = await sandboxPlan(projectRoot, options);
   // a mount can't be renamed, so .git can't be swapped for one with another config
-  const pinned = lstatSync(dotGit, { throwIfNoEntry: false })?.isDirectory()
-    ? ["--bind", dotGit, dotGit]
-    : [];
-
-  const keptEnv = SANDBOX.keepEnv.flatMap((name) => {
-    const value = process.env[name];
-    return value === undefined ? [] : [["--setenv", name, value]];
-  });
+  const pinned = gitFolder ? ["--bind", gitFolder, gitFolder] : [];
+  const keptEnv = Object.entries(env).map((entry) => ["--setenv", ...entry]);
 
   const flags = [
     ["--ro-bind", "/", "/"], // whole filesystem, read-only
@@ -237,8 +102,6 @@ export async function sandboxArgs(
   return [...flags.flat(), ...run];
 }
 
-export type SandboxProblem = { missing: boolean; message: string };
-
 function tryBwrap(args: string[]): Promise<SandboxProblem | undefined> {
   return new Promise((resolve) => {
     execFile("bwrap", args, (error, _stdout, stderr) =>
@@ -256,7 +119,7 @@ function tryBwrap(args: string[]): Promise<SandboxProblem | undefined> {
 
 // bwrap can be installed but blocked (e.g. AppArmor userns rules), or fail only on
 // this project's mounts, so try both. undefined: the sandbox works
-export async function sandboxProblem(
+export async function bwrapProblem(
   projectRoot?: string,
 ): Promise<SandboxProblem | undefined> {
   const problem = await tryBwrap([
@@ -274,10 +137,6 @@ export async function sandboxProblem(
   } catch (error) {
     return { missing: false, message: String(error) };
   }
-}
-
-export async function sandboxAvailable(): Promise<boolean> {
-  return !(await sandboxProblem());
 }
 
 // socat bridges the sandbox's loopback port to the proxy's socket file

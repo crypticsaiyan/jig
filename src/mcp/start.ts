@@ -4,9 +4,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
-import { sandboxArgs } from "../sandbox/bwrap";
+import { openProxy, spawnSandboxed } from "../sandbox";
 import { protectedLinks } from "../sandbox/links";
-import { startProxy } from "../sandbox/proxy";
 import type { Tool } from "../tool/types";
 import { connect, type McpClient } from "./client";
 import type { ServerEntry } from "./config";
@@ -24,7 +23,7 @@ export type Started = {
   tools: Tool<any, unknown>[];
   client: McpClient;
   proc: ChildProcess;
-  stopProxy?: () => void;
+  stop?: () => void; // its proxy and leftovers
 };
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
@@ -32,7 +31,7 @@ const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 async function spawnServer(
   server: ServerEntry,
   root: string,
-  canSandbox: { sandbox: boolean; socat: boolean },
+  canSandbox: { sandbox: boolean; network: boolean },
 ) {
   const { command, args, env, allowedDomains, sandbox } = server.config;
   if (!sandbox)
@@ -44,7 +43,7 @@ async function spawnServer(
       }),
     };
   if (!canSandbox.sandbox)
-    throw new Error("needs the sandbox (bwrap), which isn't available");
+    throw new Error("needs the sandbox, which isn't available");
   // a server runs all session, so there is no "after the command" to check links
   const [link] = protectedLinks(root);
   if (link)
@@ -53,35 +52,37 @@ async function spawnServer(
     );
 
   const domains = [...allowedDomains, ...(REGISTRIES[command] ?? [])];
-  let stopProxy: (() => void) | undefined;
-  let proxySocket: string | undefined;
+  let proxy: Awaited<ReturnType<typeof openProxy>> | undefined;
   if (domains.length > 0) {
-    if (!canSandbox.socat)
+    if (!canSandbox.network)
       throw new Error("needs socat for its network, which isn't installed");
-    proxySocket = join(tmpdir(), `jig-mcp-${process.pid}-${server.name}.sock`);
-    stopProxy = await startProxy(proxySocket, domains);
+    const socket = join(tmpdir(), `jig-mcp-${process.pid}-${server.name}.sock`);
+    proxy = await openProxy(socket, domains);
   }
   const cacheDir = join(homedir(), ".cache", "jig", "mcp", server.name);
   mkdirSync(cacheDir, { recursive: true });
   const line = [command, ...args].map(quote).join(" ");
-  const bwrap = await sandboxArgs(line, root, domains.length > 0, {
-    ...(proxySocket ? { proxySocket } : {}),
+  const { proc, stop } = await spawnSandboxed(line, root, domains.length > 0, {
+    ...proxy?.options,
     env,
     cacheDir,
     readable: [command, ...args].filter((p) => isAbsolute(p) && existsSync(p)),
   });
   return {
-    proc: spawn("bwrap", bwrap, { stdio: "pipe" }),
-    ...(stopProxy ? { stopProxy } : {}),
+    proc,
+    stop: () => {
+      stop?.();
+      proxy?.stop();
+    },
   };
 }
 
 export async function startServer(
   server: ServerEntry,
   root: string,
-  canSandbox: { sandbox: boolean; socat: boolean },
+  canSandbox: { sandbox: boolean; network: boolean },
 ): Promise<Started> {
-  const { proc, stopProxy } = await spawnServer(server, root, canSandbox);
+  const { proc, stop } = await spawnServer(server, root, canSandbox);
   const logDir = join(homedir(), ".cache", "jig", "mcp");
   mkdirSync(logDir, { recursive: true });
   try {
@@ -98,11 +99,11 @@ export async function startServer(
       tools,
       client,
       proc,
-      ...(stopProxy ? { stopProxy } : {}),
+      ...(stop ? { stop } : {}),
     };
   } catch (error) {
     proc.kill("SIGKILL");
-    stopProxy?.();
+    stop?.();
     throw error;
   }
 }
@@ -111,6 +112,6 @@ export async function startServer(
 export function killAll(started: Started[]) {
   for (const s of started) {
     s.proc.kill("SIGTERM");
-    s.stopProxy?.();
+    s.stop?.();
   }
 }

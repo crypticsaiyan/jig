@@ -92,7 +92,7 @@ export const CHECKPOINT = {
   timeoutMs: 15_000, // slower than this: the folder is too big, go on without /undo
 };
 
-// bash sandbox (bubblewrap)
+// bash sandbox (bubblewrap, Seatbelt on macOS)
 export const SANDBOX = {
   // hidden inside the sandbox (relative to the home folder)
   maskedHome: [
@@ -138,6 +138,9 @@ export const SANDBOX = {
     ".sdkman",
     ".m2/repository",
     ".dotnet",
+    "Library/pnpm",
+    "Library/Python",
+    "Library/Application Support/fnm",
   ],
   // env vars passed into the sandbox
   keepEnv: [
@@ -153,5 +156,5 @@ export const SANDBOX = {
   ],
   allowedDomains: ["registry.npmjs.org", "github.com", "githubusercontent.com"],
   proxySocket: join(tmpdir(), `jig-proxy-${process.pid}.sock`),
-  proxyPort: 3111, // where tools in sandbox find the proxy
+  proxyPort: 3111, // where tools in sandbox find the proxy; macOS picks a free one at startup
 };

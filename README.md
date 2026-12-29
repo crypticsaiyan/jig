@@ -7,7 +7,7 @@
 [Website](https://jig.codes) · [Docs](https://jig.codes/docs/)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-f7f3ea?style=flat-square&labelColor=171716)](LICENSE)
-[![Platform: Linux](https://img.shields.io/badge/platform-Linux-f7f3ea?style=flat-square&labelColor=171716&logo=linux&logoColor=f7f3ea)](#install)
+[![Platform: Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-f7f3ea?style=flat-square&labelColor=171716)](#install)
 [![Runtime: Bun](https://img.shields.io/badge/runtime-Bun-f7f3ea?style=flat-square&labelColor=171716&logo=bun&logoColor=f7f3ea)](https://bun.sh)
 [![Models: OpenRouter](https://img.shields.io/badge/models-OpenRouter-f7f3ea?style=flat-square&labelColor=171716)](https://openrouter.ai/models)
 
@@ -21,7 +21,7 @@ There is no agent framework underneath. The loop, tools, permissions, sandbox an
 
 ## Features
 
-- **Sandboxed shell.** Commands run in [bubblewrap](https://github.com/containers/bubblewrap): only the project is writable, your home folder is hidden, and network access is limited to an allowlist.
+- **Sandboxed shell.** Commands run in [bubblewrap](https://github.com/containers/bubblewrap) on Linux and Seatbelt on macOS: only the project is writable, your home folder is hidden, and network access is limited to an allowlist.
 - **Parallel sub-agents.** Each one works in its own git worktree, and its changes merge back when it finishes.
 - **Undo that covers everything.** `/undo` rolls back the conversation and the files together, including changes made by shell commands, without touching your git history or files you edited afterwards.
 - **Long sessions.** Old tool output is pruned, earlier turns are summarized, and prompts are cached.
@@ -31,16 +31,16 @@ There is no agent framework underneath. The loop, tools, permissions, sandbox an
 
 ## Install
 
-You need x64 Linux, git, Node.js with npm, and an [OpenRouter key](https://openrouter.ai/keys).
+You need x64 Linux or a Mac with Apple Silicon, git, Node.js with npm, and an [OpenRouter key](https://openrouter.ai/keys).
 
 ```sh
 npm install -g @crypticsaiyan/jig
 
-# recommended: the sandbox and its network access
+# Linux, recommended: the sandbox and its network access
 sudo apt install bubblewrap socat      # or: pacman -S, dnf install
 ```
 
-Alpine and other musl-based systems aren't supported.
+On macOS the sandbox is built in. Intel Macs, Alpine and other musl-based systems aren't supported.
 
 Set your key, then check the setup. `jig doctor` prints a fix for anything missing.
 
@@ -133,7 +133,8 @@ Inside the sandbox, `.env` files, keys and saved git passwords are unreadable. G
 
 **Know the limits:**
 
-- Without bubblewrap there is no sandbox, and approval prompts are the only protection.
+- On Linux without bubblewrap there is no sandbox, and approval prompts are the only protection.
+- On macOS, sandboxed commands can't start or reach local servers, so tests that need one have to run outside the sandbox.
 - Auto mode's model can be wrong, and what it approves outside the sandbox has the same access you do.
 - When approving a command outside the sandbox, avoid "always allow this command prefix". It allows that program with any arguments until you quit.
 - The sandbox can't tell a good edit from a bad one. Review the diff, including scripts and Husky hooks, before you run them yourself.
@@ -207,7 +208,7 @@ description: how to cut a release of this project
 | [`src/context`](src/context)       | System prompt, pruning and compaction            |
 | [`src/tool`](src/tool)             | The tool registry and built-in tools             |
 | [`src/permission`](src/permission) | What is allowed, what asks, and what always asks |
-| [`src/sandbox`](src/sandbox)       | bubblewrap arguments and the network proxy       |
+| [`src/sandbox`](src/sandbox)       | The Linux and macOS sandboxes, and network proxy |
 | [`src/agent`](src/agent)           | Sub-agents and git worktrees                     |
 | [`src/checkpoint`](src/checkpoint) | Snapshots behind `/undo` and `/redo`             |
 | [`src/mcp`](src/mcp)               | The MCP client                                   |
@@ -245,7 +246,7 @@ bun run format
 bun run eval        # calls a real model and costs a few cents
 ```
 
-Tests need no API key. Sandbox tests are skipped if bubblewrap isn't available.
+Tests need no API key. Sandbox tests are skipped if the sandbox isn't available.
 
 ## License
 

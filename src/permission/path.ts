@@ -57,9 +57,16 @@ export function resolvePath(
   return join(projectRoot, relative(mappedFrom, absolute));
 }
 
-function isProtected(rel: string): boolean {
+// macOS ignores case by default: .GIT/hooks is .git/hooks
+const sameCase = (path: string) =>
+  process.platform === "darwin" ? path.toLowerCase() : path;
+
+function isProtected(path: string): boolean {
+  const rel = sameCase(path);
   if (rel.split(sep).includes(".git")) return true; // also nested repos and a worktree's pointer file
-  return PROTECTED.some((p) => rel === p || rel.startsWith(p + sep));
+  return PROTECTED.map(sameCase).some(
+    (p) => rel === p || rel.startsWith(p + sep),
+  );
 }
 
 // access "write" also guards protected paths; reading them is harmless

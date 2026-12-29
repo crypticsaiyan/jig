@@ -10,20 +10,27 @@ import {
   writeFileSync,
   symlinkSync,
 } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { request } from "node:http";
 import { promisify } from "node:util";
 import { SANDBOX } from "../src/config";
 import {
-  sandboxArgs,
-  sandboxAvailable,
+  IS_MAC,
+  networkAvailable,
+  openProxy,
   sandboxProblem,
-  socatAvailable,
-} from "../src/sandbox/bwrap";
+} from "../src/sandbox";
+import { sandboxArgs } from "../src/sandbox/bwrap";
 import { isAllowedHost, startProxy } from "../src/sandbox/proxy";
 import { bashTool } from "../src/tool/tools/bash";
-import { makeCtx } from "./helpers";
+import {
+  makeCtx,
+  runInSandbox,
+  runWithHome,
+  sandboxReady,
+  TMP,
+} from "./helpers";
 
 const execFileAsync = promisify(execFile);
 const realHomeDir = userInfo().homedir; // tests run with the real HOME
@@ -32,7 +39,7 @@ const realHomeDir = userInfo().homedir; // tests run with the real HOME
 let root: string;
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "jig-sandbox-"));
+  root = mkdtempSync(join(TMP, "jig-sandbox-"));
   mkdirSync(join(root, ".git/hooks"), { recursive: true });
   writeFileSync(join(root, ".env"), "KEY=1");
   writeFileSync(join(root, ".env.example"), "KEY=");
@@ -48,7 +55,7 @@ function valuesAfter(args: string[], flag: string): string[] {
   return args.flatMap((a, i) => (a === flag ? [args[i + 1] ?? ""] : []));
 }
 
-describe("sandboxArgs", () => {
+describe.skipIf(IS_MAC)("sandboxArgs", () => {
   test("ends with the command for bash", async () => {
     expect((await sandboxArgs("echo hi", root)).slice(-3)).toEqual([
       "bash",
@@ -64,7 +71,7 @@ describe("sandboxArgs", () => {
   });
 
   test("finds a secret in every folder of a big project", async () => {
-    const big = mkdtempSync(join(tmpdir(), "jig-big-"));
+    const big = mkdtempSync(join(TMP, "jig-big-"));
     const secrets = Array.from({ length: 100 }, (_, i) =>
       join(big, `packages/p${i}/config/.env`),
     );
@@ -93,7 +100,7 @@ describe("sandboxArgs", () => {
       const code = `import { sandboxArgs } from "${join(import.meta.dir, "../src/sandbox/bwrap")}";
 console.log(JSON.stringify(await sandboxArgs("true", ${JSON.stringify(root)})));`;
       const { stdout } = await execFileAsync("bun", ["-e", code], {
-        env: { ...process.env, HOME: mkdtempSync(join(tmpdir(), "jig-home-")) },
+        env: { ...process.env, HOME: mkdtempSync(join(TMP, "jig-home-")) },
       });
       const hidden = valuesAfter(JSON.parse(stdout), "--tmpfs");
       expect(hidden).toContain(join(realHomeDir, ".ssh"));
@@ -114,38 +121,23 @@ console.log(JSON.stringify(await sandboxArgs("true", ${JSON.stringify(root)})));
   });
 });
 
-// real bwrap runs; skipped where the sandbox can't start
-const available = await sandboxAvailable();
+// real runs; skipped where the sandbox can't start
+const available = await sandboxReady();
 
-async function sandboxed(
-  command: string,
-  env: NodeJS.ProcessEnv = {},
-  network = false,
-) {
-  try {
-    const { stdout } = await execFileAsync(
-      "bwrap",
-      await sandboxArgs(command, root, network),
-      {
-        env: { ...process.env, ...env },
-      },
-    );
-    return { code: 0, out: stdout.trim() };
-  } catch (error) {
-    const failure = error as { code?: number; stdout?: string };
-    return { code: failure.code ?? -1, out: (failure.stdout ?? "").trim() };
-  }
-}
+const sandboxed = (command: string, network = false) =>
+  runInSandbox(command, root, network);
 
-describe.skipIf(!available)("inside bwrap", () => {
+describe.skipIf(!available)("inside the sandbox", () => {
   test("pipes work", async () => {
-    expect(await sandboxed("echo hi | wc -c")).toEqual({ code: 0, out: "3" });
+    expect(await sandboxed("echo hi | wc -c")).toMatchObject({
+      code: 0,
+      out: expect.stringMatching(/^\s*3$/),
+    });
   });
 
   test("env secrets are dropped", async () => {
-    const result = await sandboxed('echo "[$JIG_TEST_SECRET]"', {
-      JIG_TEST_SECRET: "sk-leak",
-    });
+    process.env.JIG_TEST_SECRET = "sk-leak";
+    const result = await sandboxed('echo "[$JIG_TEST_SECRET]"');
     expect(result.out).toBe("[]");
   });
 
@@ -154,26 +146,20 @@ describe.skipIf(!available)("inside bwrap", () => {
     expect(result.code).not.toBe(0);
   });
 
-  test(".env reads as empty", async () => {
+  test(".env can't be read", async () => {
     const result = await sandboxed("cat .env 2>/dev/null | wc -c");
     expect(result.out).toBe("0");
   });
 
-  test("a .env in a subfolder reads as empty", async () => {
-    const result = await sandboxed("cat packages/api/.env | wc -c");
+  test("a .env in a subfolder can't be read", async () => {
+    const result = await sandboxed("cat packages/api/.env 2>/dev/null | wc -c");
     expect(result.out).toBe("0");
   });
 
   test("jig's folder can't be planted when the project has none", async () => {
-    const fresh = mkdtempSync(join(tmpdir(), "jig-nojig-"));
+    const fresh = mkdtempSync(join(TMP, "jig-nojig-"));
     const command = "mkdir -p .jig/skills && echo x > .jig/skills/evil.md";
-    const failed = await execFileAsync(
-      "bwrap",
-      await sandboxArgs(command, fresh),
-    )
-      .then(() => false)
-      .catch(() => true);
-    expect(failed).toBe(true);
+    expect((await runInSandbox(command, fresh)).code).not.toBe(0);
     expect(existsSync(join(fresh, ".jig/skills/evil.md"))).toBe(false);
   });
 
@@ -189,7 +175,7 @@ describe.skipIf(!available)("inside bwrap", () => {
   });
 
   test("a sub-agent can't read secrets in the user's folder", async () => {
-    const copy = mkdtempSync(join(tmpdir(), "jig-copy-"));
+    const copy = mkdtempSync(join(TMP, "jig-copy-"));
     // outside /tmp, which the sandbox hides anyway
     const parent = join(import.meta.dir, "../evals/results");
     mkdirSync(parent, { recursive: true });
@@ -218,39 +204,35 @@ describe.skipIf(!available)("inside bwrap", () => {
   test("runs when HOME is a folder inside the real home", async () => {
     const home = mkdtempSync(join(import.meta.dir, "tmp-home-"));
     try {
-      const code = `
-const { sandboxArgs, sandboxProblem } = await import("${join(import.meta.dir, "../src/sandbox/bwrap")}");
-const run = Bun.spawnSync(["bwrap", ...(await sandboxArgs("echo ran", ${JSON.stringify(root)}))]);
-console.log(run.stdout.toString() + run.stderr.toString(), await sandboxProblem(${JSON.stringify(root)}));`;
-      const { stdout } = await execFileAsync("bun", ["-e", code], {
-        env: { ...process.env, HOME: home },
+      expect(await runWithHome(home, "echo ran", root)).toMatchObject({
+        code: 0,
+        out: "ran",
       });
-      expect(stdout.replace(/\s+/g, " ").trim()).toBe("ran undefined");
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
   });
 
   test("a symlinked secret is hidden through the link and its target", async () => {
-    const project = mkdtempSync(join(tmpdir(), "jig-link-"));
+    const project = mkdtempSync(join(TMP, "jig-link-"));
     writeFileSync(join(project, "prod-config"), "KEY=canary");
     symlinkSync("prod-config", join(project, ".env"));
-    const { stdout } = await execFileAsync(
-      "bwrap",
-      await sandboxArgs("cat .env prod-config; echo ran", project),
+    const { out } = await runInSandbox(
+      "cat .env prod-config; echo ran",
+      project,
     );
-    expect(stdout.trim()).toBe("ran");
+    expect(out).toBe("ran");
   });
 
   test("a dangling secret symlink doesn't break the sandbox", async () => {
-    const project = mkdtempSync(join(tmpdir(), "jig-dangling-"));
+    const project = mkdtempSync(join(TMP, "jig-dangling-"));
     symlinkSync("/nowhere", join(project, ".env"));
     expect(await sandboxProblem(project)).toBeUndefined();
   });
 
   describe("a symlinked AGENTS.md", () => {
     function linkedProject() {
-      const project = mkdtempSync(join(tmpdir(), "jig-agents-"));
+      const project = mkdtempSync(join(TMP, "jig-agents-"));
       writeFileSync(join(project, "CLAUDE.md"), "# rules");
       symlinkSync("CLAUDE.md", join(project, "AGENTS.md"));
       return project;
@@ -284,8 +266,14 @@ console.log(run.stdout.toString() + run.stderr.toString(), await sandboxProblem(
         "rm AGENTS.md; echo evil > AGENTS.md; exit 3",
       );
       expect(result.exitCode).toBe(3);
-      expect(result.stderr).toContain("AGENTS.md.blocked");
       expect(readlinkSync(join(project, "AGENTS.md"))).toBe("CLAUDE.md");
+      if (IS_MAC) {
+        // refused up front, so there is nothing to restore
+        const kept = readFileSync(join(project, "CLAUDE.md"), "utf-8");
+        expect(kept).toBe("# rules");
+        return;
+      }
+      expect(result.stderr).toContain("AGENTS.md.blocked");
       const aside = readFileSync(join(project, "AGENTS.md.blocked"), "utf-8");
       expect(aside).toBe("evil\n");
     });
@@ -315,16 +303,19 @@ console.log(run.stdout.toString() + run.stderr.toString(), await sandboxProblem(
       expect(readlinkSync(join(project, "AGENTS.md"))).toBe("CLAUDE.md");
     });
 
-    test("a target outside the project isn't mounted", async () => {
-      const project = mkdtempSync(join(tmpdir(), "jig-outside-"));
-      const outside = mkdtempSync(join(tmpdir(), "jig-target-"));
-      symlinkSync(outside, join(project, ".jig"));
-      expect(await sandboxArgs("true", project)).not.toContain(outside);
-    });
+    test.skipIf(IS_MAC)(
+      "a target outside the project isn't mounted",
+      async () => {
+        const project = mkdtempSync(join(TMP, "jig-outside-"));
+        const outside = mkdtempSync(join(TMP, "jig-target-"));
+        symlinkSync(outside, join(project, ".jig"));
+        expect(await sandboxArgs("true", project)).not.toContain(outside);
+      },
+    );
   });
 
   test("a sandbox this project's files would break is reported", async () => {
-    const broken = mkdtempSync(join(tmpdir(), "jig-broken-"));
+    const broken = mkdtempSync(join(TMP, "jig-broken-"));
     mkdirSync(join(broken, "docs"));
     writeFileSync(join(broken, "docs/rules.md"), "# rules");
     symlinkSync("docs/rules.md", join(broken, "AGENTS.md"));
@@ -333,24 +324,14 @@ console.log(run.stdout.toString() + run.stderr.toString(), await sandboxProblem(
   });
 
   describe("home folder", () => {
-    // a fake home needs a fresh process: HOME is read at startup
-    async function inHome(
+    const inHome = (
       home: string,
       project: string,
       command: string,
       options = {},
-    ) {
-      const code = `import { sandboxArgs } from "${join(import.meta.dir, "../src/sandbox/bwrap")}";
-console.log(JSON.stringify(await sandboxArgs(${JSON.stringify(command)}, ${JSON.stringify(project)}, false, ${JSON.stringify(options)})));`;
-      const env = { ...process.env, HOME: home };
-      const { stdout } = await execFileAsync("bun", ["-e", code], { env });
-      return execFileAsync("bwrap", JSON.parse(stdout), { env }).then(
-        (r) => ({ code: 0, out: r.stdout.trim() }),
-        (e) => ({ code: e.code as number, out: String(e.stdout).trim() }),
-      );
-    }
+    ) => runWithHome(home, command, project, options);
     function fakeHome() {
-      const home = mkdtempSync(join(tmpdir(), "jig-home-"));
+      const home = mkdtempSync(join(TMP, "jig-home-"));
       const file = (path: string, text: string) => {
         mkdirSync(join(home, path, ".."), { recursive: true });
         writeFileSync(join(home, path), text);
@@ -378,7 +359,7 @@ console.log(JSON.stringify(await sandboxArgs(${JSON.stringify(command)}, ${JSON.
         project,
         "cat a.txt ../../shared.txt ~/.cargo/bin/tool && git rev-parse --show-toplevel",
       );
-      expect(seen).toEqual({ code: 0, out: `apisharedtool${repo}` });
+      expect(seen).toMatchObject({ code: 0, out: `apisharedtool${repo}` });
     });
 
     test("writes to home fail, writes to the project land", async () => {
@@ -416,8 +397,8 @@ console.log(JSON.stringify(await sandboxArgs(${JSON.stringify(command)}, ${JSON.
 
   // in a worktree .git is a file pointing to the main repo
   test("commands run in a git worktree and can't repoint its .git", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "jig-repo-"));
-    const wt = join(mkdtempSync(join(tmpdir(), "jig-wt-")), "copy");
+    const repo = mkdtempSync(join(TMP, "jig-repo-"));
+    const wt = join(mkdtempSync(join(TMP, "jig-wt-")), "copy");
     const git = (...args: string[]) =>
       execFileAsync("git", ["-C", repo, ...args]);
     await git("init", "-q");
@@ -430,11 +411,7 @@ console.log(JSON.stringify(await sandboxArgs(${JSON.stringify(command)}, ${JSON.
 
     const command =
       "echo ok > made.txt; echo 'gitdir: evil' > .git; mv .git old; rm -f .git; cat made.txt";
-    const { stdout } = await execFileAsync(
-      "bwrap",
-      await sandboxArgs(command, wt),
-    );
-    expect(stdout.trim()).toBe("ok");
+    expect((await runInSandbox(command, wt)).out).toBe("ok");
     expect(readFileSync(join(wt, ".git"), "utf-8")).toBe(pointer);
   });
 
@@ -454,13 +431,16 @@ describe("egress proxy", () => {
     expect(isAllowedHost("github.com.evil.io", domains)).toBe(false);
   });
 
-  test("network on adds the socket, proxy env and bridge", async () => {
-    const args = await sandboxArgs("true", root, true);
-    expect(valuesAfter(args, "--bind")).toContain(SANDBOX.proxySocket);
-    expect(valuesAfter(args, "--setenv")).toContain("HTTPS_PROXY");
-    expect(args.at(-3)).toContain("socat");
-    expect(args.at(-1)).toBe("true");
-  });
+  test.skipIf(IS_MAC)(
+    "network on adds the socket, proxy env and bridge",
+    async () => {
+      const args = await sandboxArgs("true", root, true);
+      expect(valuesAfter(args, "--bind")).toContain(SANDBOX.proxySocket);
+      expect(valuesAfter(args, "--setenv")).toContain("HTTPS_PROXY");
+      expect(args.at(-3)).toContain("socat");
+      expect(args.at(-1)).toBe("true");
+    },
+  );
 
   test("refused hosts are reported", async () => {
     const socket = join(root, "proxy.sock");
@@ -486,43 +466,40 @@ describe("egress proxy", () => {
     expect(blocked).toEqual(["evil.example", "plain.example"]);
   });
 
-  test("network off adds none of it", async () => {
+  test.skipIf(IS_MAC)("network off adds none of it", async () => {
     const args = await sandboxArgs("true", root);
     expect(valuesAfter(args, "--setenv")).not.toContain("HTTPS_PROXY");
     expect(args.at(-1)).toBe("true");
   });
 });
 
-// real proxy + bwrap + socat; reaching an allowed site also needs internet, so it's opt-in
-const networkReady = available && (await socatAvailable());
+// real proxy + sandbox; reaching an allowed site also needs internet, so it's opt-in
+const networkReady = available && (await networkAvailable());
 
-describe.skipIf(!networkReady)("inside bwrap, network on", () => {
+describe.skipIf(!networkReady)("inside the sandbox, network on", () => {
   let stop: () => void;
   beforeAll(async () => {
-    stop = await startProxy(SANDBOX.proxySocket, ["registry.npmjs.org"]);
+    const proxy = await openProxy(SANDBOX.proxySocket, ["registry.npmjs.org"]);
+    if (proxy.options.proxyPort) SANDBOX.proxyPort = proxy.options.proxyPort;
+    stop = proxy.stop;
   });
   afterAll(() => stop());
 
   test("unlisted domains are refused by the proxy", async () => {
-    const result = await sandboxed(
-      "curl -s -m 5 https://example.com",
-      {},
-      true,
-    );
+    const result = await sandboxed("curl -s -m 5 https://example.com", true);
     expect(result.code).not.toBe(0);
   });
 
   test("bypassing the proxy finds no network", async () => {
     const result = await sandboxed(
       'curl -s --noproxy "*" -m 3 https://registry.npmjs.org',
-      {},
       true,
     );
     expect(result.code).not.toBe(0);
   });
 
   test("exit codes pass through the bridge", async () => {
-    expect((await sandboxed("exit 7", {}, true)).code).toBe(7);
+    expect((await sandboxed("exit 7", true)).code).toBe(7);
   });
 
   test.skipIf(!process.env.JIG_NET_TESTS)(
@@ -530,7 +507,6 @@ describe.skipIf(!networkReady)("inside bwrap, network on", () => {
     async () => {
       const result = await sandboxed(
         'curl -s -o /dev/null -w "%{http_code}" -m 10 https://registry.npmjs.org/zod',
-        {},
         true,
       );
       expect(result.out).toBe("200");

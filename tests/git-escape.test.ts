@@ -8,23 +8,22 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   collectPatch,
   createWorktree,
   removeWorktree,
 } from "../src/agent/worktree";
-import { sandboxAvailable } from "../src/sandbox/bwrap";
+import { IS_MAC } from "../src/sandbox";
 import { exceptNestedRepos, git } from "../src/util/git";
 import { bashTool } from "../src/tool/tools/bash";
 import { checkPath } from "../src/permission/path";
-import { makeCtx } from "./helpers";
+import { makeCtx, runWithHome, sandboxReady, TMP } from "./helpers";
 
-const available = await sandboxAvailable();
+const available = await sandboxReady();
 
 function repo() {
-  const dir = mkdtempSync(join(tmpdir(), "jig-escape-"));
+  const dir = mkdtempSync(join(TMP, "jig-escape-"));
   const root = join(dir, "project");
   mkdirSync(root);
   sh(
@@ -104,7 +103,18 @@ describe.skipIf(!available)("from the sandbox", () => {
       root,
       "echo y > b && git add b && git commit -qm two && git checkout -qb x && git stash list && git log --oneline | wc -l",
     );
-    expect(ok).toMatchObject({ exitCode: 0, stdout: "2\n" });
+    expect(ok).toMatchObject({
+      exitCode: 0,
+      stdout: expect.stringMatching(/^\s*2\n$/),
+    });
+  });
+
+  test("commands run in a sub-agent's worktree", async () => {
+    const { root } = repo();
+    const wt = await createWorktree(root, "test");
+    const result = await run(wt.path, "git status --short && echo ran");
+    expect(result).toMatchObject({ exitCode: 0, stdout: "ran\n" });
+    await removeWorktree(root, wt);
   });
 
   test("commands run in a sub-agent's worktree", async () => {
@@ -121,13 +131,13 @@ describe.skipIf(!available)("from the sandbox", () => {
       root,
       "echo ../evil > .git/commondir; echo '[x]' > .git/config.worktree",
     );
-    expect(stderr).toContain(".git/commondir.blocked");
+    if (!IS_MAC) expect(stderr).toContain(".git/commondir.blocked"); // macOS refuses it
     expect(existsSync(join(root, ".git/commondir"))).toBe(false);
     expect(existsSync(join(root, ".git/config.worktree"))).toBe(false);
   });
 
   test("git passwords are hidden, git settings aren't", async () => {
-    const home = mkdtempSync(join(tmpdir(), "jig-git-home-"));
+    const home = mkdtempSync(join(TMP, "jig-git-home-"));
     const { root } = repo();
     mkdirSync(join(home, ".config/git"), { recursive: true });
     writeFileSync(join(home, ".config/git/config"), "[user]\n\tname = Me\n");
@@ -135,17 +145,7 @@ describe.skipIf(!available)("from the sandbox", () => {
     writeFileSync(join(home, ".git-credentials"), "canary");
     const command =
       "cat ~/.config/git/credentials ~/.git-credentials; git config --global user.name";
-    const child = Bun.spawnSync(
-      [
-        "bun",
-        "-e",
-        `const { sandboxArgs } = await import("${join(import.meta.dir, "../src/sandbox/bwrap")}");
-         const r = Bun.spawnSync(["bwrap", ...(await sandboxArgs(${JSON.stringify(command)}, ${JSON.stringify(root)}))]);
-         console.log(r.stdout.toString());`,
-      ],
-      { env: { ...process.env, HOME: home } },
-    );
-    expect(child.stdout.toString().trim()).toBe("Me");
+    expect((await runWithHome(home, command, root)).out).toBe("Me");
   });
 });
 
@@ -154,7 +154,7 @@ test("a commondir planted by a running MCP server stops the sub-agent", async ()
   mkdirSync(join(root, "sub"));
   sh(
     root,
-    `cp -r .git ../evil; git config -f ../evil/config core.worktree ${tmpdir()}; echo ../../evil > .git/commondir`,
+    `cp -r .git ../evil; git config -f ../evil/config core.worktree ${TMP}; echo ../../evil > .git/commondir`,
   );
   for (const folder of [root, join(root, "sub")])
     await expect(createWorktree(folder, "test")).rejects.toThrow("commondir");

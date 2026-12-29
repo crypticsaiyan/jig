@@ -1,0 +1,23 @@
+# a shell on a GitHub Mac, to try jig's UI by hand: Actions > mac-shell > Run workflow
+name: mac-shell
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: mxschmitt/action-tmate@v3
+        with:
+          limit-access-to-actor: true # needs an SSH key on your GitHub account

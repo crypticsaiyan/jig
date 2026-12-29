@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkApiKey } from "../src/doctor";
+import { IS_MAC } from "../src/sandbox";
 import { diagnose } from "../src/sandbox/diagnose";
 
 const cli = join(import.meta.dir, "../src/cli.ts");
@@ -16,7 +17,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 async function doctor() {
   const child = Bun.spawn([process.execPath, cli, "doctor"], {
     cwd: dir,
-    env: { PATH: dir, HOME: dir },
+    env: { PATH: IS_MAC ? `${dir}:/bin` : dir, HOME: dir },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -24,23 +25,36 @@ async function doctor() {
   return { out, code: await child.exited };
 }
 
-test("runs without a key or any tools, and fails on the key", async () => {
-  const { out, code } = await doctor();
-  expect(code).toBe(1);
-  expect(out).toContain("not set or saved");
-  expect(out).toContain("install bubblewrap with your package manager");
-  expect(out).toContain("install socat");
-  expect(out).toContain("install git");
-});
+test.skipIf(IS_MAC)(
+  "runs without a key or any tools, and fails on the key",
+  async () => {
+    const { out, code } = await doctor();
+    expect(code).toBe(1);
+    expect(out).toContain("not set or saved");
+    expect(out).toContain("install bubblewrap with your package manager");
+    expect(out).toContain("install socat");
+    expect(out).toContain("install git");
+  },
+);
 
-test("shows bwrap's own error when it is installed but blocked", async () => {
-  const fake = join(dir, "bwrap");
-  writeFileSync(fake, "#!/bin/sh\necho 'bwrap: no namespaces' >&2\nexit 1\n");
-  chmodSync(fake, 0o755);
-  const { out } = await doctor();
-  expect(out).toContain("installed but blocked");
-  expect(out).toContain("bwrap: no namespaces");
-  expect(out).not.toContain("install bubblewrap");
+test.skipIf(IS_MAC)(
+  "shows bwrap's own error when it is installed but blocked",
+  async () => {
+    const fake = join(dir, "bwrap");
+    writeFileSync(fake, "#!/bin/sh\necho 'bwrap: no namespaces' >&2\nexit 1\n");
+    chmodSync(fake, 0o755);
+    const { out } = await doctor();
+    expect(out).toContain("installed but blocked");
+    expect(out).toContain("bwrap: no namespaces");
+    expect(out).not.toContain("install bubblewrap");
+  },
+);
+
+test.skipIf(!IS_MAC)("on macOS the sandbox needs no install", async () => {
+  const { out, code } = await doctor();
+  expect(code).toBe(1); // no key
+  expect(out).toContain("sandbox works");
+  expect(out).not.toContain("socat");
 });
 
 test("key check: valid, rejected, server error, unreachable", async () => {

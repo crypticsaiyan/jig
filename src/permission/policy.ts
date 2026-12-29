@@ -19,8 +19,8 @@ export const DESTRUCTIVE: RegExp[] = [
 export const SENSITIVE: RegExp[] = [
   /^\.env(\..+)?$/i, // .env, .env.local, .env.production
   /\.(pem|key|p12|pfx)$/i, // certificates and private keys
-  /^id_(rsa|ecdsa|ed25519|dsa)$/, // ssh private keys
-  /^\.(npmrc|netrc|pgpass|git-credentials)$/, // tokens and passwords
+  /^id_(rsa|ecdsa|ed25519|dsa)$/i, // ssh private keys
+  /^\.(npmrc|netrc|pgpass|git-credentials)$/i, // tokens and passwords
 ];
 export const NOT_SENSITIVE = /^\.env\.(example|sample|template)$/i;
 

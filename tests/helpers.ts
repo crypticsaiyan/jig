@@ -4,7 +4,11 @@ import type {
   ChatFinishReasonEnum,
   ChatStreamChunk,
 } from "@openrouter/sdk/models";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { z } from "zod";
+import { runSandboxed, sandboxProblem } from "../src/sandbox";
+import type { SandboxOptions } from "../src/sandbox/plan";
 import type { LoopConfig, RunContext } from "../src/loop/types";
 import type {
   CompleteStreamFunc,
@@ -138,6 +142,58 @@ export function scripted(responses: ProviderResponse[]): CompleteStreamFunc & {
   };
   fake.calls = 0;
   return fake;
+}
+
+// --- sandbox ---
+
+// macOS's temp folder is a symlink, and sandboxed commands print real paths
+export const TMP = realpathSync(tmpdir());
+
+// CI sets JIG_REQUIRE_SANDBOX, so a broken sandbox can't pass as skipped tests
+export async function sandboxReady(): Promise<boolean> {
+  const problem = await sandboxProblem();
+  if (problem && process.env.JIG_REQUIRE_SANDBOX)
+    throw new Error(`sandbox required: ${problem.message}`);
+  return !problem;
+}
+
+export type SandboxResult = { code: number; out: string; err: string };
+
+export function runInSandbox(
+  command: string,
+  root: string,
+  network = false,
+  options: SandboxOptions = {},
+): Promise<SandboxResult> {
+  return runSandboxed(command, root, { network }, options).then(
+    ({ stdout, stderr }) => ({
+      code: 0,
+      out: stdout.trim(),
+      err: stderr.trim(),
+    }),
+    (e) => ({
+      code: typeof e.code === "number" ? e.code : -1,
+      out: String(e.stdout ?? "").trim(),
+      err: `${e.stderr ?? ""} ${e.signal ?? e.message}`.trim(),
+    }),
+  );
+}
+
+// a fake home needs a fresh process: HOME is read at startup
+export async function runWithHome(
+  home: string,
+  command: string,
+  root: string,
+  options: SandboxOptions = {},
+): Promise<SandboxResult> {
+  const args = [command, root, false, options].map((a) => JSON.stringify(a));
+  const code = `const { runInSandbox } = await import(${JSON.stringify(import.meta.path)});
+console.log(JSON.stringify(await runInSandbox(${args.join(", ")})));`;
+  const child = Bun.spawn(["bun", "-e", code], {
+    env: { ...process.env, HOME: home },
+    stderr: "inherit",
+  });
+  return JSON.parse(await new Response(child.stdout).text());
 }
 
 // --- loop setup ---

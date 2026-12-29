@@ -2,6 +2,7 @@
   "name": "@crypticsaiyan/jig",
   "version": "1.2.3",
   "description": "Terminal coding harness from scratch",
+  "private": true,
   "license": "MIT",
   "author": "Rahul Joshi",
   "homepage": "https://jig.codes",
@@ -10,24 +11,6 @@
     "url": "git+https://github.com/crypticsaiyan/jig.git"
   },
   "type": "module",
-  "bin": {
-    "jig": "dist/jig"
-  },
-  "files": [
-    "dist/jig"
-  ],
-  "os": [
-    "linux"
-  ],
-  "cpu": [
-    "x64"
-  ],
-  "libc": [
-    "glibc"
-  ],
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "test": "bun test",
     "dev": "bun src/cli.ts",
@@ -37,7 +20,7 @@
     "build": "bun scripts/build.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepublishOnly": "bun test && bun run build"
+    "release": "bun scripts/release.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",

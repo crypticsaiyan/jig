@@ -4,7 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG } from "../src/config";
-import { sandboxAvailable } from "../src/sandbox/bwrap";
+import { sandboxAvailable } from "../src/sandbox";
 import { prepare, run, runCheck } from "./run";
 import { loadTasks } from "./tasks";
 

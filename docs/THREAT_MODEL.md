@@ -32,7 +32,7 @@ The model can't reliably tell the user's instructions from text it reads. Anythi
 Even when the model is fooled:
 
 - No secret leaves the machine: sandboxed commands have no network except the allowed domains, and secret files and env vars are hidden from them.
-- Nothing outside the project is written: the sandbox mounts the rest read-only.
+- Nothing outside the project is written: the sandbox makes the rest read-only.
 - The home folder is hidden, except the project's git repo and the toolchains listed in `SANDBOX.visibleHome`. Other projects, app logins and shell history aren't readable. If jig is started in the home folder itself, only known secret files are hidden.
 - Git hooks, git config, `.jig` and `AGENTS.md` can't be changed without the user: they run or load in later sessions, outside the sandbox. If one is a symlink, its target is read-only and the link is restored after each command. The `.git` folder can't be swapped, and a planted `.git/commondir` is renamed. jig's own git ignores hooks and `fsmonitor`.
 - `web_fetch` never reaches local or private addresses (localhost, home network, cloud metadata), even through redirects or names that resolve there.
@@ -42,6 +42,14 @@ These hold in Ask and Accept edits mode. The other two trade some of them away:
 
 - **Auto**: a model may approve commands outside the sandbox, websites and MCP tools, so for those actions the promises are only as good as its judgment. It sees the user's messages and the proposed action, never tool output, but the action itself was written by a model that may have been fooled. Destructive commands, secrets, protected files and paths outside the project still ask when jig recognizes them. Auto refuses to start without the sandbox.
 - **Bypass**: nothing is promised beyond what the sandbox does for commands that stay in it.
+
+On macOS the sandbox is Seatbelt (`sandbox-exec`) instead of bubblewrap. It refuses access rather than hiding files, so a few things differ:
+
+- Protected symlinks and `.git/commondir` can't be changed at all, instead of being restored afterwards.
+- The Keychain, `launchctl`, `open`, Apple events and other processes' environment are blocked.
+- Local servers can't be reached, because commands share the Mac's real loopback.
+- A process that leaves its process group on purpose can outlive its command. It stays in the sandbox.
+- Apple calls `sandbox-exec` deprecated. If it stops working, jig asks before every command, as without a sandbox.
 
 MCP servers run sandboxed by default. Project servers need startup approval and can't opt out; global servers can explicitly opt out. Starting a server already runs code, before any per-tool approval. A server has access to its own configured environment and allowed domains.
 

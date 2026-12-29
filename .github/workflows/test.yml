@@ -1,0 +1,67 @@
+name: test
+on:
+  push:
+    branches: ["**"] # not tags: publish.yml covers those
+  pull_request:
+  workflow_call: # publish.yml runs this first
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            system: linux-x64
+          - os: macos-latest
+            system: darwin-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      JIG_REQUIRE_SANDBOX: "1" # a broken sandbox fails instead of skipping its tests
+      JIG_NET_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'macOS'
+        run: sudo ifconfig lo0 alias 127.0.0.2 # Linux has it already; tests/web.test.ts needs it
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - if: failure() && runner.os == 'macOS'
+        name: what the sandbox refused
+        run: |
+          log show --last 3m --style compact --predicate 'eventMessage CONTAINS "deny("' | grep -oE 'Sandbox: (bash|bun|node|npm|git|python3?|Python|mv|rm|ps|security)\(.*' | sed -E 's/\([0-9]+\)//' | sort | uniq -c | sort -rn | head -80
+          ls ~/Library/Logs/DiagnosticReports | head
+          for report in $(ls -d ~/Library/Logs/DiagnosticReports/*.ips | head -2); do head -c 3500 "$report"; done
+      - run: bun run build ${{ matrix.system }}
+      - name: check the binary
+        run: |
+          ./dist/jig --help
+          OPENROUTER_API_KEY=x ./dist/jig doctor | tee doctor.txt || true
+          grep "sandbox works" doctor.txt
+      - name: install it the way npm does
+        run: |
+          bun run release linux-x64=dist/jig darwin-arm64=dist/jig # only this system's is installed
+          folder=$(mktemp -d)
+          npm pack --pack-destination "$folder" ./dist/npm/main ./dist/npm/${{ matrix.system }}
+          cd "$folder"
+          npm init -y >/dev/null
+          npm install --omit=optional ./crypticsaiyan-jig-[0-9]*.tgz
+          npm install --no-save ./crypticsaiyan-jig-${{ matrix.system }}-*.tgz
+          ./node_modules/.bin/jig --help | grep "a terminal coding agent"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jig-${{ matrix.system }}
+          path: dist/jig
+          if-no-files-found: error
+          retention-days: 7

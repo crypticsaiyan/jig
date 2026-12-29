@@ -63,9 +63,10 @@
         <section id="start">
           <h2>Get started</h2>
           <p>
-            jig runs on x64 Linux. You need <code>git</code>, Node.js with npm,
-            and an <a href="https://openrouter.ai/keys">OpenRouter key</a> for
-            the model.
+            jig runs on x64 Linux and on Macs with Apple Silicon. You need
+            <code>git</code>, Node.js with npm, and an
+            <a href="https://openrouter.ai/keys">OpenRouter key</a> for the
+            model.
           </p>
           <div class="block">
             <pre
@@ -87,9 +88,10 @@ jig</code></pre>
           </p>
           <h3>Turn on the sandbox</h3>
           <p>
-            Install <code>bubblewrap</code> for the sandbox and
-            <code>socat</code> for its network access. jig works without them,
-            but asks you about far more commands.
+            On macOS the sandbox is built in. On Linux, install
+            <code>bubblewrap</code> for the sandbox and <code>socat</code> for
+            its network access. jig works without them, but asks you about far
+            more commands.
           </p>
           <div class="block">
             <pre tabindex="0"><code>sudo pacman -S bubblewrap socat    # Arch
@@ -410,13 +412,14 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
         <section id="sandbox">
           <h2>Sandbox</h2>
           <p>
-            With <code>bubblewrap</code> installed, every command runs in a
-            sandbox unless you approve otherwise.
+            Every command runs in a sandbox unless you approve otherwise. On
+            Linux this needs <code>bubblewrap</code>; macOS has it built in.
           </p>
           <ul>
             <li>
-              <strong>Files:</strong> only the project and a temporary
-              <code>/tmp</code> can be written. Everything else is read-only.
+              <strong>Files:</strong> only the project and a temporary folder
+              can be written: <code>/tmp</code> on Linux,
+              <code>$TMPDIR</code> on macOS. Everything else is read-only.
             </li>
             <li>
               <strong>Home folder:</strong> hidden, apart from your project's
@@ -435,8 +438,9 @@ sudo dnf install bubblewrap socat  # Fedora</code></pre>
             <li>
               <strong>Network:</strong> HTTPS only, to
               <code>registry.npmjs.org</code>, <code>github.com</code> and
-              <code>githubusercontent.com</code>. Without
-              <code>socat</code> there is no network.
+              <code>githubusercontent.com</code>. On Linux this needs
+              <code>socat</code>. On macOS, commands also can't start or reach
+              local servers.
             </li>
             <li>
               <strong>Time:</strong> commands are stopped after 2 minutes.
@@ -812,12 +816,13 @@ description: How to publish a new version
           <p>
             Run <code>jig doctor</code>. It tells you whether
             <code>bubblewrap</code> is missing or blocked by your system, as on
-            recent Ubuntu, and prints the fix.
+            recent Ubuntu, and prints the fix. On macOS, start jig from a normal
+            terminal, not inside another sandbox.
           </p>
           <h3>"Sandbox network off"</h3>
           <p>
-            Install <code>socat</code>. Until then, sandboxed commands can't
-            download packages.
+            On Linux, install <code>socat</code>. Until then, sandboxed commands
+            can't download packages.
           </p>
           <h3>An MCP server fails to start</h3>
           <p>

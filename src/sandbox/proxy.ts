@@ -1,22 +1,18 @@
 // forward HTTPS (CONNECT) proxy + filters egress by domain allowlist
 
 import { rmSync } from "node:fs";
-import { createServer } from "node:http";
-import { connect } from "node:net";
+import { createServer, type Server } from "node:http";
+import { connect, type AddressInfo } from "node:net";
 
 // allow subdomains
 export function isAllowedHost(host: string, domains: string[]): boolean {
   return domains.some((d) => host === d || host.endsWith("." + d));
 }
 
-// starts the proxy on a socket file; returns a function that stops it
-export function startProxy(
-  socketPath: string,
+function createProxy(
   domains: string[],
   onBlocked?: (host: string) => void,
-): Promise<() => void> {
-  rmSync(socketPath, { force: true }); // left over from a crashed run
-
+): Server {
   // plain http requests are refused; only HTTPS tunnels below
   const server = createServer((req, res) => {
     onBlocked?.(req.headers.host ?? "");
@@ -43,12 +39,40 @@ export function startProxy(
   });
 
   server.unref(); // the proxy alone shouldn't keep jig running after the UI exits
+  return server;
+}
+
+// starts the proxy on a socket file; returns a function that stops it
+export function startProxy(
+  socketPath: string,
+  domains: string[],
+  onBlocked?: (host: string) => void,
+): Promise<() => void> {
+  rmSync(socketPath, { force: true }); // left over from a crashed run
+  const server = createProxy(domains, onBlocked);
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(socketPath, () =>
       resolve(() => {
         server.close();
         rmSync(socketPath, { force: true });
+      }),
+    );
+  });
+}
+
+// macOS: commands share the real loopback, so the proxy listens there directly
+export function startPortProxy(
+  domains: string[],
+  onBlocked?: (host: string) => void,
+): Promise<{ port: number; stop: () => void }> {
+  const server = createProxy(domains, onBlocked);
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () =>
+      resolve({
+        port: (server.address() as AddressInfo).port,
+        stop: () => server.close(),
       }),
     );
   });
