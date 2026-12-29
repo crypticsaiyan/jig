@@ -107,6 +107,14 @@ describe.skipIf(!available)("from the sandbox", () => {
     expect(ok).toMatchObject({ exitCode: 0, stdout: "2\n" });
   });
 
+  test("commands run in a sub-agent's worktree", async () => {
+    const { root } = repo();
+    const wt = await createWorktree(root, "test");
+    const result = await run(wt.path, "git status --short && echo ran");
+    expect(result).toMatchObject({ exitCode: 0, stdout: "ran\n" });
+    await removeWorktree(root, wt);
+  });
+
   test("a planted commondir or config.worktree is moved aside", async () => {
     const { root } = repo();
     const { stderr } = await run(

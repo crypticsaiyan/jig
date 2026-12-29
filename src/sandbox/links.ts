@@ -15,12 +15,22 @@ import { isWithin } from "./home";
 
 type Link = { path: string; to: string; folder: string };
 
+function lookUp(path: string) {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    // .git/hooks where .git is a file (a worktree)
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return undefined;
+    throw error;
+  }
+}
+
 function exists(path: string): boolean {
-  return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+  return lookUp(path) !== undefined;
 }
 
 function isLink(path: string): boolean {
-  return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+  return lookUp(path)?.isSymbolicLink() ?? false;
 }
 
 export function protectedLinks(projectRoot: string): Link[] {
