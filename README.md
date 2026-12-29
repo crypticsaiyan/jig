@@ -4,7 +4,7 @@
 
 **A terminal coding harness, built from scratch.**
 
-[Website](https://jig.codes) · [Docs](https://jig.codes/docs/)
+[Website](https://jig.codes) · [Docs](https://jig.codes/docs/) · [Blog](https://blog.crypticsaiyan.me/2026/12/29/Build-your-own-Claude-Code.html)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-f7f3ea?style=flat-square&labelColor=171716)](LICENSE)
 [![Platform: Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-f7f3ea?style=flat-square&labelColor=171716)](#install)
