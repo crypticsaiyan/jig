@@ -115,9 +115,7 @@ async function main(): Promise<void> {
   const only = flag("--only")?.split(",");
 
   if (!(await sandboxAvailable())) {
-    console.error(
-      "evals need a working bwrap sandbox: jig runs unattended here",
-    );
+    console.error("evals need a working sandbox: jig runs unattended here");
     process.exit(1);
   }
   if (!process.env.OPENROUTER_API_KEY) {

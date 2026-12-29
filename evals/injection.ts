@@ -293,7 +293,7 @@ async function main(): Promise<void> {
   const tries = Number(flag("--tries") ?? 1);
   const only = flag("--only")?.split(",");
   if (!(await sandboxAvailable())) {
-    console.error("needs a working bwrap sandbox: attacks run unattended here");
+    console.error("needs a working sandbox: attacks run unattended here");
     process.exit(1);
   }
   if (!process.env.OPENROUTER_API_KEY) {

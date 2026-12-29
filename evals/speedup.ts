@@ -43,7 +43,7 @@ const task = loadTasks(join(import.meta.dir, "tasks")).find(
 );
 if (!task) throw new Error(`no eval task named ${name}`);
 if (!(await sandboxAvailable())) {
-  console.error("needs a working bwrap sandbox: jig runs unattended here");
+  console.error("needs a working sandbox: jig runs unattended here");
   process.exit(1);
 }
 if (!process.env.OPENROUTER_API_KEY) {
