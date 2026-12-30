@@ -1,0 +1,27 @@
+# jig
+
+> jig is an open source AI coding agent for the Linux and macOS terminal, written from scratch in TypeScript. It reads code, edits files and runs commands in a sandbox, asks before risky actions, and can undo a whole turn. MIT licensed.
+
+- Install: `npm install -g @crypticsaiyan/jig`
+- Start: set `OPENROUTER_API_KEY`, then run `jig` inside a project. `jig doctor` checks the setup.
+- Platforms: x64 Linux and Macs with Apple Silicon. Intel Macs, Alpine and other musl-based systems aren't supported.
+- Needs: git, Node.js with npm, and an OpenRouter key. On Linux, `bubblewrap` and `socat` power the sandbox and its network access. On macOS the sandbox is built in.
+- Models: any OpenRouter model that supports tool calling.
+- Cost: jig is free. Model usage is billed by OpenRouter.
+- Undo: `/undo` rolls back the conversation and the files a turn changed, without touching git history.
+- Sub-agents: run in parallel, each in its own git worktree, and merge back when they finish.
+- Scripts and CI: `jig -p "fix the failing tests" --allow-edits --json`
+- Extensible with MCP servers, skills and `AGENTS.md`.
+
+## Docs
+
+- [Documentation](https://jig.codes/docs/): commands, keys, permissions, sandbox, undo, skills, MCP, headless mode and troubleshooting
+- [README](https://raw.githubusercontent.com/crypticsaiyan/jig/main/README.md): overview in Markdown
+- [Threat model](https://raw.githubusercontent.com/crypticsaiyan/jig/main/docs/THREAT_MODEL.md): what jig does and doesn't protect against
+- [Benchmarks](https://raw.githubusercontent.com/crypticsaiyan/jig/main/docs/BENCHMARKS.md): results and how they were measured
+
+## Links
+
+- [Source code](https://github.com/crypticsaiyan/jig)
+- [npm package](https://www.npmjs.com/package/@crypticsaiyan/jig)
+- [Build your own Claude Code](https://blog.crypticsaiyan.me/2026/12/29/Build-your-own-Claude-Code.html): blog post on how jig works
